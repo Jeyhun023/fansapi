@@ -15,6 +15,7 @@ I used Claude Code (Claude Opus 5.5) for the analysis, most of the code, the tes
 ## Incorrect suggestions that were caught
 
 - **The first per-account limit slowed down the healthy account.** When both worker slots of an account were taken, its next job went back to the queue for 1 to 3 seconds. All tests passed, but the workload showed the healthy account finishing in 11.5s, compared with 6.9s for the broken handler. Jobs of a working account now wait briefly for a slot instead, and it finishes in about 2.9s.
+- **Timeouts were handled like server errors, and unexpected errors were not recorded on the profile.** The brief asks for different handling and for visible failure details. A second review against the brief found both.
 - **The first Dockerfile compiled PHP extensions.** It downloaded a full compiler from slow mirrors and the build hung. It now uses prebuilt packages.
 - **A page test could not fail.** It looked for the username, which also appears as the placeholder of the form. It now looks for the link in the list.
 

@@ -2,32 +2,33 @@
 
 Fetches full public OnlyFans profiles with plain HTTP requests from queue workers. Built with Laravel 13, Horizon, Scout, Redis and PostgreSQL.
 
-- **Live result:** `madison420ivy`, 617,029 likes, all 88 fields stored. One request of about 4 KB and 0.36s, with 36.5 MB peak memory in the worker. No browser and no login.
+- **Live result:** `madison420ivy`, 617,029 likes on 8 December 2026, all 88 fields stored. One request of about 4 KB and 0.36s, with 36.5 MB peak memory in the worker. No browser and no login.
 - **Incident result:** on the same workload the broken handler refreshed 10 of 60 profiles correctly and wiped 50 to zero. The fixed one refreshed all 60.
 
 **Contents:** [Setup](#setup) · [How the live fetch works](#how-the-live-fetch-works) · [The incident](#the-incident) · [The fix](#the-fix) · [Before and after](#before-and-after) · [Remaining limits](#remaining-limits) · [Scaling to 50 million jobs a day](#scaling-to-50-million-jobs-a-day) · [Production plan](#production-plan) · [Time spent](#time-spent)
 
 ## Setup
 
-Docker is the only requirement. Port 8000 must be free.
+Docker is the only requirement, and port 8000 must be free. `make` is optional.
 
 ```sh
-docker compose up -d --build
+make up      # or: docker compose up -d --build --wait
+make fetch   # fetch madison420ivy from the live site and print it
 ```
 
-The first build downloads images and packages, so it can take a few minutes.
+The first build downloads images and packages, so it can take a few minutes. The app is then at http://localhost:8000, with search and every stored field, and Horizon at http://localhost:8000/horizon.
 
-| | |
-|---|---|
-| Fetch a profile through Horizon | `docker compose exec app php artisan profile:fetch madison420ivy` |
-| Fetch it directly and print the result | `docker compose exec app php artisan profile:fetch madison420ivy --sync` |
-| Profiles, search and every stored field | http://localhost:8000 |
-| Horizon | http://localhost:8000/horizon |
-| Worker logs (JSON) | `docker compose logs -f horizon` |
-| Run the tests | `docker compose exec app php artisan test` |
-| Reproduce the incident (4 tests fail) | `docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest` |
-| Compare both handlers, about a minute | `docker compose run --rm workload` |
-| Kill a real worker, about 95 seconds | `docker compose run --rm workload php artisan workload:crash` |
+| Command | What it does | Without `make` |
+|---|---|---|
+| `make` | List all commands | |
+| `make fetch` | Fetch a live profile now and print it. Add `username=...` for another one | `docker compose exec app php artisan profile:fetch madison420ivy --sync` |
+| `make refresh` | Fetch it through Redis and Horizon | `docker compose exec app php artisan profile:fetch madison420ivy` |
+| `make logs` | Follow the worker logs (JSON) | `docker compose logs -f horizon` |
+| `make test` | Run all tests | `docker compose exec app php artisan test` |
+| `make reproduce` | Reproduce the incident: 4 tests fail | `docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest` |
+| `make workload` | Compare both handlers, about a minute | `docker compose run --rm workload` |
+| `make crash` | Kill a real worker, about 95 seconds | `docker compose run --rm workload php artisan workload:crash` |
+| `make down` | Stop everything and keep the data | `docker compose --profile workload down` |
 
 The tests and the workload use their own databases and a fake or mock upstream. They never contact OnlyFans.
 
@@ -35,7 +36,7 @@ The tests and the workload use their own databases and a fake or mock upstream. 
 
 The profile page loads its data from one JSON endpoint, `/api2/v2/users/{username}`. It works without a login, but rejects requests that are not signed with HTTP 400.
 
-The signature is a SHA-1 of a static key, the time, the path and the user id (`0` when logged out), plus a checksum over 32 characters of that hash. `RequestSigner` builds it. The values are in `config/onlyfans.php` and come from the public web client.
+The signature is a SHA-1 of a static key, the time, the path and the user id (`0` when logged out), plus a checksum over 32 characters of that hash. `RequestSigner` builds it. The values are in `config/onlyfans.php` and come from the public web client. [docs/signing.md](docs/signing.md) explains how to update them.
 
 This is an undocumented API, and the OnlyFans terms do not allow automated data collection. The service therefore only reads public profile data. Real production use would need permission or an approved data source.
 
@@ -72,26 +73,29 @@ The broken handler is kept in `app/Jobs/BrokenRefreshProfile.php` to reproduce t
 | Failure | Reaction |
 |---|---|
 | HTTP 429 | Pause the whole account for a random 15 to 30 seconds, doubling with each 429 in a row, at most 15 minutes. `Retry-After` is used if present |
-| Timeout, connection error, 408, 5xx | Retry only this job, with growing randomized delays |
+| Timeout | Retry only this job, after a random 30 to 60 seconds and then twice that. Give up after 3 calls, because every timeout holds a worker for 10 seconds |
+| 5xx, 408, failed connection | Retry only this job, after a random 5 to 10 seconds, doubling each time. Give up after 5 calls |
 | Malformed response, other 4xx | Fail at once and try the profile again after an hour |
 
-A job makes at most 5 upstream calls within 2 hours. While an account is paused, its other jobs go back to the queue without calling the upstream. One account can use at most 2 of the 4 workers for upstream calls.
+All retries end after 2 hours, and a 429 also counts towards the limit of 5 calls. While an account is paused, its other jobs go back to the queue without calling the upstream. One account can use at most 2 of the 4 workers for upstream calls.
 
 **Timeouts.** HTTP request (10s) < job (30s) < worker (60s) < Redis `retry_after` (90s). Redis hands a job to another worker once `retry_after` has passed, whether or not the first one is still running. Each limit must therefore stop the work before the next one is reached. This is how two workers are kept from processing the same attempt, and a test checks the order. If it happened anyway, the conditional update would keep the data correct.
 
 **Worker crash.** A worker that dies after saving but before confirming the job leaves it in Redis, and it is delivered again after 90 seconds. A test replays this with a real Redis queue, and `workload:crash` does it with a real Horizon worker and SIGKILL. In both cases the second run changed no profile data ([output](docs/evidence/4-worker-crash.txt)). This proves that redelivery is safe. It does not cover losing Redis, PostgreSQL or a whole server.
 
-**Following a failure.** Log lines carry the account, profile, job and attempt. Every upstream call also has a row in `refresh_attempts`, written before the request, so a row without an outcome means the job stopped before it could record one. Request headers and signing values are never logged.
+**Following a failure.** Every log line of a job carries its account, profile, job and attempt. In Horizon, jobs are tagged with their account and profile. Every upstream call also has a row in `refresh_attempts`, written before the request, so a row without an outcome means the job stopped before it could record one. Request headers and signing values are never logged.
 
 ```
-20:43:44.418 Profile refresh failed                  queue_attempt=1 call=1 reason=HTTP 429 retry_in=9
-20:43:53.060 Profile refresh waiting: account paused queue_attempt=2 retry_in=3
-20:43:56.255 Profile refresh finished                queue_attempt=3 call=2 outcome=updated likes=121000
+21:12:33.099 Account paused                          queue_attempt=1
+21:12:33.100 Profile refresh failed                  queue_attempt=1 call=1 reason=HTTP 429 retry_in=5
+21:12:38.435 Profile refresh waiting: account paused queue_attempt=2 retry_in=5
+21:12:43.835 Profile refresh waiting: account paused queue_attempt=3 retry_in=17
+21:13:00.275 Profile refresh finished                queue_attempt=4 call=2 outcome=updated likes=121000
 ```
 
 ## Before and after
 
-40 jobs for a "busy" account, then 20 jobs for a "healthy" account, on 4 workers. For the first 10 seconds the busy account gets HTTP 429 without `Retry-After`, or an empty HTTP 500 for every fifth profile. Those answers take 0.5s and valid ones 0.1s. Retry delays are shortened for the run. The ranges are from three runs ([full output](docs/evidence/3-workload-before-after.txt)).
+40 jobs for a "busy" account, then 20 jobs for a "healthy" account, on 4 workers. For the first 10 seconds the busy account gets HTTP 429 without `Retry-After`, or an empty HTTP 500 for every fifth profile. Those answers take 0.5s and valid ones 0.1s. Retry delays are shortened for the run: the first pause after a 429 is 2 to 4 seconds and the first retry after a 500 is 1 second, both doubling, plus up to 5 random seconds after a pause. The ranges are from three runs ([full output](docs/evidence/3-workload-before-after.txt)).
 
 | | Broken | Fixed |
 |---|---|---|
@@ -99,15 +103,15 @@ A job makes at most 5 upstream calls within 2 hours. While an account is paused,
 | **Refreshed with correct data** | **10** | **60** |
 | Likes wiped to 0 | 50 | 0 |
 | Upstream calls per correct refresh | 6.00 | 1.07 to 1.10 |
-| Oldest waiting job, healthy account | 6.5 to 6.6s | 2.5s |
-| Healthy account finished after | 6.7 to 7.0s | 2.8 to 2.9s |
-| Oldest waiting job, busy account | 5.6 to 6.0s | 16.2 to 23.8s |
+| Oldest waiting job, healthy account | 6.6 to 6.7s | 2.5 to 2.6s |
+| Healthy account finished after | 6.8 to 6.9s | 2.9s |
+| Oldest waiting job, busy account | 5.6 to 6.1s | 16.7 to 30.4s |
 
 The busy account's jobs wait longer after the fix because they wait for the rate limit to clear and then store correct data. The broken handler emptied the queue quickly by saving zeros. Queue age has to be read together with the stored data.
 
 ## Remaining limits
 
-- **The signing values can change at any time.** Every live request then fails with HTTP 400 until `config/onlyfans.php` is updated. Stored data stays intact. Nothing detects or updates the values automatically.
+- **The signing values can change at any time.** Every live request then fails with HTTP 400 until `config/onlyfans.php` is updated. Stored data stays intact. The failure reason says so, but updating the values is [manual](docs/signing.md).
 - **Live responses have no revision.** They are ordered by request start time, which depends on the workers' clocks agreeing.
 - **Likes sent as text are rejected**, even if the text is a number. The old data is kept and the failure is recorded.
 - **Waiting jobs cost work.** Jobs of a paused account keep returning to the queue until the pause ends. That is cheap for hundreds of jobs, but not for hundreds of thousands.
