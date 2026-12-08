@@ -34,7 +34,7 @@ final class AccountThrottle
         $rateLimits = (int) Cache::increment("account:{$accountId}:rate_limits");
 
         $seconds = $retryAfter === null
-            ? Backoff::seconds($rateLimits, config('onlyfans.retry.rate_limit_base'))
+            ? RetryDelay::seconds($rateLimits, config('onlyfans.retry.rate_limit_base'))
             : min($retryAfter, 3600) + random_int(0, 5);
 
         Cache::put("account:{$accountId}:paused_until", now()->getTimestamp() + $seconds, $seconds);

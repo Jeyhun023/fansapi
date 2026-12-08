@@ -122,6 +122,7 @@ final class Workload
         return collect(explode("\n", $this->horizon->output()."\n".$this->horizon->errorOutput()))
             ->map(fn (string $line) => json_decode(trim($line), true))
             ->filter(fn (mixed $line) => is_array($line) && isset($line['message'], $line['datetime']))
+            ->map(fn (array $line) => [...$line, 'context' => [...$line['extra'], ...$line['context']]])
             ->sortBy('datetime')
             ->values()
             ->all();

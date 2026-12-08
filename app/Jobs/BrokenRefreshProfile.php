@@ -6,16 +6,16 @@ use App\Models\Profile;
 use App\OnlyFans\OnlyFansClient;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\Timeout;
 
 /**
  * The handler from the incident, kept only to reproduce it. Never use it for
  * real refreshes: see RefreshProfile for the fixed version.
  */
+#[Timeout(30)]
 class BrokenRefreshProfile implements ShouldQueue
 {
     use Queueable;
-
-    public int $timeout = 30;
 
     public readonly int $profileId;
 

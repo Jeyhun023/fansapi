@@ -21,6 +21,8 @@ final class LimitAccount
 
     public function handle(RefreshProfile $job, Closure $next): void
     {
+        $job->shareLogContext();
+
         if ($this->releaseIfPaused($job)) {
             return;
         }
@@ -40,7 +42,7 @@ final class LimitAccount
                 // The account may have been paused while this job was waiting.
                 fn () => $this->releaseIfPaused($job) || $next($job),
                 function () use ($job) {
-                    Log::debug('Profile refresh waiting: account busy', $job->logContext());
+                    Log::debug('Profile refresh waiting: account busy');
                     $job->release(random_int(1, 3));
                 },
             );
@@ -55,7 +57,7 @@ final class LimitAccount
         }
 
         $delay = $seconds + random_int(0, 5);
-        Log::info('Profile refresh waiting: account paused', [...$job->logContext(), 'retry_in' => $delay]);
+        Log::info('Profile refresh waiting: account paused', ['retry_in' => $delay]);
         $job->release($delay);
 
         return true;

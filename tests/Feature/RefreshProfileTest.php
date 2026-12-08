@@ -10,6 +10,7 @@ use App\OnlyFans\ProfileData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\TestCase;
 
 class RefreshProfileTest extends TestCase
@@ -71,15 +72,37 @@ class RefreshProfileTest extends TestCase
 
     public function test_failure_reason_is_recorded_for_each_kind_of_failed_request(): void
     {
-        Http::fakeSequence()->pushStatus(429)->pushStatus(500)->pushFailedConnection();
+        Http::fakeSequence()
+            ->pushStatus(429)
+            ->pushStatus(500)
+            ->pushFailedConnection('cURL error 28: Operation timed out')
+            ->pushFailedConnection('cURL error 7: Failed to connect');
 
-        foreach (['HTTP 429', 'HTTP 500', 'Timeout or connection error'] as $reason) {
+        foreach (['HTTP 429', 'HTTP 500', 'Timeout', 'Connection error'] as $reason) {
             RefreshProfile::dispatchSync($this->profile);
             $this->travel(1)->hours(); // Past the pause a 429 causes
 
             $this->assertSame($reason, $this->profile->refresh()->last_failure_reason);
         }
 
+        $this->assertSame(120_000, $this->profile->likes);
+    }
+
+    public function test_a_rejected_signature_is_recognizable(): void
+    {
+        Http::fake(['*' => Http::response('', 400)]);
+
+        RefreshProfile::dispatchSync($this->profile);
+
+        $this->assertStringContainsString('signing values', $this->profile->refresh()->last_failure_reason);
+    }
+
+    public function test_an_unexpected_error_is_recorded_without_its_message(): void
+    {
+        (new RefreshProfile($this->profile))->failed(new RuntimeException('password=secret'));
+
+        $this->assertSame('Unexpected error: RuntimeException', $this->profile->refresh()->last_failure_reason);
+        $this->assertEquals(now(), $this->profile->last_failure_at);
         $this->assertSame(120_000, $this->profile->likes);
     }
 

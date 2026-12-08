@@ -2,7 +2,7 @@
 
 namespace App\OnlyFans;
 
-final class Backoff
+final class RetryDelay
 {
     /**
      * Exponential delay, randomized between half and all of its value so that

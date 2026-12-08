@@ -10,6 +10,8 @@ use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
@@ -74,11 +76,19 @@ class QueueBehaviourTest extends TestCase
         $this->assertDatabaseCount('failed_jobs', 1);
         $this->assertSame([$outcome], RefreshAttempt::pluck('outcome')->all());
         $this->assertEquals(now()->addHour(), $this->busy->refresh()->next_refresh_at);
+
+        $failedJob = json_encode(DB::table('failed_jobs')->first());
+        $this->assertStringContainsString('RefreshProfile', $failedJob);
+        $this->assertStringNotContainsString(config('onlyfans.signing.static_key'), $failedJob);
+        $this->assertStringNotContainsString(config('onlyfans.signing.app_token'), $failedJob);
+        $this->assertStringNotContainsString(config('onlyfans.signing.suffix'), $failedJob);
     }
 
-    public function test_a_timeout_is_retried_but_only_five_times(): void
+    #[TestWith(['cURL error 7: Failed to connect', 'temporary', 5])]
+    #[TestWith(['cURL error 28: Operation timed out', 'timeout', 3])]
+    public function test_retries_are_limited_and_a_timeout_gets_fewer(string $error, string $outcome, int $calls): void
     {
-        Http::fake(['*' => Http::failedConnection()]);
+        Http::fake(['*' => Http::failedConnection($error)]);
         $this->push($this->busy);
 
         for ($i = 0; $i < 8; $i++) {
@@ -86,9 +96,47 @@ class QueueBehaviourTest extends TestCase
             $this->travel(5)->minutes();
         }
 
-        $this->assertSame([1, 2, 3, 4, 5], RefreshAttempt::orderBy('id')->pluck('number')->all());
+        $this->assertSame(array_fill(0, $calls, $outcome), RefreshAttempt::pluck('outcome')->all());
+        $this->assertSame(range(1, $calls), RefreshAttempt::orderBy('id')->pluck('number')->all());
         $this->assertSame(0, $this->delayedJobs());
         $this->assertDatabaseCount('failed_jobs', 1);
+    }
+
+    public function test_a_timeout_waits_longer_than_a_server_error(): void
+    {
+        Http::fakeSequence()
+            ->pushStatus(500)
+            ->pushFailedConnection('cURL error 28: Operation timed out')
+            ->push($this->fixture('new-format'));
+        $this->push($this->busy, $this->healthy);
+        $this->work(2);
+
+        // Only the server error (5 to 10 seconds) is due, not the timeout (30 to 60 seconds).
+        $this->travel(11)->seconds();
+        $this->work(2);
+
+        $this->assertSame(['temporary', 'timeout', 'updated'], RefreshAttempt::orderBy('id')->pluck('outcome')->all());
+        $this->assertSame(1, $this->delayedJobs());
+    }
+
+    public function test_log_lines_and_horizon_identify_the_account_profile_and_job(): void
+    {
+        $context = [];
+        Http::fake(function () use (&$context) {
+            $context[] = Context::all();
+
+            return Http::response($this->fixture('new-format'));
+        });
+        $this->push($this->busy, $this->healthy);
+        $this->work(2);
+
+        $this->assertSame([$this->busy->id, $this->healthy->id], array_column($context, 'profile_id'));
+        $this->assertSame([$this->busy->account_id, $this->healthy->account_id], array_column($context, 'account_id'));
+        $this->assertSame(RefreshAttempt::orderBy('id')->pluck('job_id')->all(), array_column($context, 'job_id'));
+        $this->assertSame(
+            ["account:{$this->busy->account_id}", "profile:{$this->busy->id}"],
+            (new RefreshProfile($this->busy))->tags(),
+        );
     }
 
     public function test_a_rate_limit_pauses_only_its_own_account(): void
@@ -217,7 +265,8 @@ class QueueBehaviourTest extends TestCase
     public function test_timeouts_are_ordered_so_a_running_job_is_not_delivered_twice(): void
     {
         $http = config('onlyfans.connect_timeout') + config('onlyfans.timeout');
-        $job = (new RefreshProfile($this->busy))->timeout;
+        $this->push($this->busy);
+        $job = Queue::connection('redis')->pop()->timeout();
         $worker = config('horizon.defaults.refresh.timeout');
         $retryAfter = config('queue.connections.redis.retry_after');
 
