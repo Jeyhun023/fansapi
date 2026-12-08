@@ -73,7 +73,7 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
      */
     public function middleware(): array
     {
-        return [new LimitAccount];
+        return [app(LimitAccount::class)];
     }
 
     public function handle(OnlyFansClient $client, AccountThrottle $throttle): void
@@ -161,6 +161,10 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
 
         $profile->recordFailure($reason);
         $attempt->finish($type->value, $reason);
+
+        if ($type === FailureType::RateLimited || $type === FailureType::Temporary) {
+            $throttle->recordFailure($this->accountId);
+        }
 
         $retryIn = match ($type) {
             FailureType::RateLimited => $throttle->pause($this->accountId, $this->retryAfter($exception)) + random_int(0, 5),

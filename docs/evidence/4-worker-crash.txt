@@ -1,0 +1,10 @@
+$ docker compose run --rm workload php artisan workload:crash
+
+  2.2s  Worker killed after saving: likes=121000 revision=11, profiles=2, unconfirmed jobs in Redis=1
+ 90.6s  Job delivered again and finished: likes=121000 revision=11, profiles=2, unconfirmed jobs in Redis=0
++--------------------------------------+------+-----------+--------------+
+| Job                                  | Call | Outcome   | Started      |
++--------------------------------------+------+-----------+--------------+
+| 967f1918-bf91-482b-b0d8-56594d5a887d | 1    | updated   | 20:45:29.744 |
+| 967f1918-bf91-482b-b0d8-56594d5a887d | 2    | unchanged | 20:46:59.042 |
++--------------------------------------+------+-----------+--------------+

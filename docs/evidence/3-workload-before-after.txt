@@ -1,0 +1,77 @@
+$ docker compose run --rm workload
+
+### Run 1
+Workload: 40 "busy" jobs, then 20 "healthy" jobs, 4 workers. "busy" is rate limited for the first 10 seconds.
+Running BrokenRefreshProfile ...
+Running RefreshProfile ...
+
+Log lines for busy-1 (account 1, profile 1):
+  20:43:44.418 Profile refresh failed job_id=9ff4fc3a-2e66-49c1-9c56-4c8b7f1d355b queue_attempt=1 call=1 reason=HTTP 429 retry_in=9
+  20:43:53.060 Profile refresh waiting: account paused job_id=9ff4fc3a-2e66-49c1-9c56-4c8b7f1d355b queue_attempt=2 retry_in=3
+  20:43:56.255 Profile refresh finished job_id=9ff4fc3a-2e66-49c1-9c56-4c8b7f1d355b queue_attempt=3 call=2 outcome=updated likes=121000
+
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+|                                     | Broken handler                                  | Fixed handler                                   |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+| Jobs                                | 60                                              | 60                                              |
+| Reported as refreshed               | 60                                              | 60                                              |
+| Refreshed with correct data         | 10                                              | 60                                              |
+| Profiles with likes wiped to 0      | 50                                              | 0                                               |
+| Upstream calls                      | 60 (busy 429: 32, busy 500: 8, healthy 200: 20) | 64 (busy 200: 40, busy 429: 4, healthy 200: 20) |
+| Calls per correct refresh           | 6.00                                            | 1.07                                            |
+| Oldest waiting job, healthy         | 6.5s                                            | 2.5s                                            |
+| Oldest waiting job, busy            | 5.6s                                            | 16.9s                                           |
+| All healthy profiles reported after | 6.8s                                            | 2.9s                                            |
+| All busy profiles reported after    | 6.3s                                            | 17.3s                                           |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+
+### Run 2
+Workload: 40 "busy" jobs, then 20 "healthy" jobs, 4 workers. "busy" is rate limited for the first 10 seconds.
+Running BrokenRefreshProfile ...
+Running RefreshProfile ...
+
+Log lines for busy-1 (account 1, profile 1):
+  20:44:18.661 Profile refresh failed job_id=2bcdf599-bc15-4b50-a228-f33fc0648b0c queue_attempt=1 call=1 reason=HTTP 429 retry_in=2
+  20:44:21.264 Profile refresh failed job_id=2bcdf599-bc15-4b50-a228-f33fc0648b0c queue_attempt=2 call=2 reason=HTTP 429 retry_in=9
+  20:44:30.881 Profile refresh waiting: account paused job_id=2bcdf599-bc15-4b50-a228-f33fc0648b0c queue_attempt=3 retry_in=5
+  20:44:36.067 Profile refresh finished job_id=2bcdf599-bc15-4b50-a228-f33fc0648b0c queue_attempt=4 call=3 outcome=updated likes=121000
+
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+|                                     | Broken handler                                  | Fixed handler                                   |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+| Jobs                                | 60                                              | 60                                              |
+| Reported as refreshed               | 60                                              | 60                                              |
+| Refreshed with correct data         | 10                                              | 60                                              |
+| Profiles with likes wiped to 0      | 50                                              | 0                                               |
+| Upstream calls                      | 60 (busy 429: 32, busy 500: 8, healthy 200: 20) | 66 (busy 200: 40, busy 429: 6, healthy 200: 20) |
+| Calls per correct refresh           | 6.00                                            | 1.10                                            |
+| Oldest waiting job, healthy         | 6.6s                                            | 2.5s                                            |
+| Oldest waiting job, busy            | 6.0s                                            | 23.8s                                           |
+| All healthy profiles reported after | 7.0s                                            | 2.9s                                            |
+| All busy profiles reported after    | 6.7s                                            | 24.1s                                           |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+
+### Run 3
+Workload: 40 "busy" jobs, then 20 "healthy" jobs, 4 workers. "busy" is rate limited for the first 10 seconds.
+Running BrokenRefreshProfile ...
+Running RefreshProfile ...
+
+Log lines for busy-1 (account 1, profile 1):
+  20:44:59.515 Profile refresh failed job_id=d71922be-abd7-41ae-8af2-72cd9cab8cda queue_attempt=1 call=1 reason=HTTP 429 retry_in=4
+  20:45:03.128 Profile refresh waiting: account paused job_id=d71922be-abd7-41ae-8af2-72cd9cab8cda queue_attempt=2 retry_in=8
+  20:45:11.918 Profile refresh finished job_id=d71922be-abd7-41ae-8af2-72cd9cab8cda queue_attempt=3 call=2 outcome=updated likes=121000
+
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+|                                     | Broken handler                                  | Fixed handler                                   |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+
+| Jobs                                | 60                                              | 60                                              |
+| Reported as refreshed               | 60                                              | 60                                              |
+| Refreshed with correct data         | 10                                              | 60                                              |
+| Profiles with likes wiped to 0      | 50                                              | 0                                               |
+| Upstream calls                      | 60 (busy 429: 32, busy 500: 8, healthy 200: 20) | 64 (busy 200: 40, busy 429: 4, healthy 200: 20) |
+| Calls per correct refresh           | 6.00                                            | 1.07                                            |
+| Oldest waiting job, healthy         | 6.5s                                            | 2.5s                                            |
+| Oldest waiting job, busy            | 5.6s                                            | 16.2s                                           |
+| All healthy profiles reported after | 6.7s                                            | 2.8s                                            |
+| All busy profiles reported after    | 6.2s                                            | 16.6s                                           |
++-------------------------------------+-------------------------------------------------+-------------------------------------------------+

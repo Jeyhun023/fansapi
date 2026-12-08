@@ -36,3 +36,21 @@ docker compose exec app php artisan test
 ```
 
 Tests use a separate `fansapi_test` database.
+
+Run the same data tests against the broken handler to reproduce the incident:
+
+```sh
+docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest
+```
+
+## Workload
+
+```sh
+# Same two-account workload on the broken and the fixed handler, about a minute
+docker compose run --rm workload
+
+# Kill a real worker after it saved and before it confirmed the job, about 95 seconds
+docker compose run --rm workload php artisan workload:crash
+```
+
+Both use a mock upstream (`tests/upstream.php`), their own database and their own Redis databases. Nothing is sent to OnlyFans. Recorded results are in `docs/evidence`.

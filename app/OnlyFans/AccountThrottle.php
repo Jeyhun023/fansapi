@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
  */
 final class AccountThrottle
 {
+    private const FAILING_FOR_SECONDS = 60;
+
     /**
      * Seconds until the account may be used again, or 0 if it is not paused.
      */
@@ -44,5 +46,19 @@ final class AccountThrottle
     public function recordSuccess(int $accountId): void
     {
         Cache::forget("account:{$accountId}:rate_limits");
+        Cache::forget("account:{$accountId}:failing");
+    }
+
+    public function recordFailure(int $accountId): void
+    {
+        Cache::put("account:{$accountId}:failing", true, self::FAILING_FOR_SECONDS);
+    }
+
+    /**
+     * Whether its latest requests were rate limited, timed out or got a 5xx.
+     */
+    public function isFailing(int $accountId): bool
+    {
+        return Cache::has("account:{$accountId}:failing");
     }
 }

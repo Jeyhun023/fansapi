@@ -48,6 +48,36 @@ services:
     command: php artisan schedule:work
     depends_on: *after-migrate
 
+  # Local workload, isolated from the services above:
+  # docker compose run --rm workload
+  workload:
+    <<: *app
+    profiles: [workload]
+    command: php artisan workload:compare
+    environment:
+      WORKLOAD: "true"
+      DB_DATABASE: fansapi_workload
+      REDIS_DB: 2
+      REDIS_CACHE_DB: 3
+      ONLYFANS_BASE_URL: http://upstream:8000
+      # Short delays, so a run takes about a minute.
+      ONLYFANS_TEMPORARY_BASE: 1
+      ONLYFANS_RATE_LIMIT_BASE: 4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      upstream:
+        condition: service_started
+
+  upstream:
+    <<: *app
+    profiles: [workload]
+    command: php -S 0.0.0.0:8000 tests/upstream.php
+    environment:
+      PHP_CLI_SERVER_WORKERS: 10
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -56,7 +86,7 @@ services:
       POSTGRES_PASSWORD: fansapi
     volumes:
       - postgres:/var/lib/postgresql/data
-      - ./docker/create-test-database.sql:/docker-entrypoint-initdb.d/create-test-database.sql:ro
+      - ./docker/create-databases.sql:/docker-entrypoint-initdb.d/create-databases.sql:ro
     healthcheck:
       test: pg_isready -h 127.0.0.1 -U fansapi -d fansapi
       interval: 2s

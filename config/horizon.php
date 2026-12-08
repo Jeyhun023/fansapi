@@ -211,6 +211,9 @@ return [
             // Must stay below retry_after (90s) in config/queue.php, otherwise
             // Redis hands a job to a second worker while the first still runs it.
             'timeout' => 60,
+            // Pause between checks when no job is ready. The default of 3 seconds
+            // delays retries that become due while all workers are idle.
+            'sleep' => 1,
             'nice' => 0,
         ],
     ],

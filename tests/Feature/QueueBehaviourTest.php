@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
@@ -136,14 +137,54 @@ class QueueBehaviourTest extends TestCase
     public function test_an_account_cannot_use_more_than_its_share_of_workers(): void
     {
         $this->fakeUpstream();
+        Sleep::fake(syncWithCarbon: true);
         $this->push($this->busy, $this->healthy);
 
-        // Two other workers are in the middle of requests for the busy account.
-        $occupySlot = fn (callable $whileOccupied) => Redis::funnel("account:{$this->busy->account_id}:requests")
-            ->limit(2)->releaseAfter(40)->block(0)->then($whileOccupied);
-        $occupySlot(fn () => $occupySlot(fn () => $this->work(2)));
+        $this->whileBusyAccountUsesItsShare(fn () => $this->work(2));
 
         $this->assertSame(['healthy-1'], $this->calls);
+        $this->assertSame(1, $this->delayedJobs());
+    }
+
+    public function test_jobs_of_a_failing_account_do_not_hold_a_worker_while_they_wait(): void
+    {
+        $this->fakeUpstream();
+        Sleep::fake(syncWithCarbon: true);
+        (new AccountThrottle)->recordFailure($this->busy->account_id);
+        $this->push($this->busy);
+
+        $this->whileBusyAccountUsesItsShare(fn () => $this->work());
+
+        Sleep::assertNeverSlept();
+        $this->assertSame(1, $this->delayedJobs());
+    }
+
+    public function test_a_working_account_waits_briefly_for_a_free_slot(): void
+    {
+        $this->fakeUpstream();
+        Sleep::fake(syncWithCarbon: true);
+        Sleep::whenFakingSleep(fn () => $this->freeSlotsOfBusyAccount());
+        $this->push($this->busy);
+
+        $this->whileBusyAccountUsesItsShare(fn () => $this->work());
+
+        $this->assertSame(['busy-1'], $this->calls);
+        $this->assertSame(0, $this->delayedJobs());
+    }
+
+    public function test_a_job_does_not_call_the_upstream_if_the_account_was_paused_while_it_waited(): void
+    {
+        $this->fakeUpstream();
+        Sleep::fake(syncWithCarbon: true);
+        Sleep::whenFakingSleep(function () {
+            (new AccountThrottle)->pause($this->busy->account_id, null);
+            $this->freeSlotsOfBusyAccount();
+        });
+        $this->push($this->busy);
+
+        $this->whileBusyAccountUsesItsShare(fn () => $this->work());
+
+        $this->assertSame([], $this->calls);
         $this->assertSame(1, $this->delayedJobs());
     }
 
@@ -197,6 +238,22 @@ class QueueBehaviourTest extends TestCase
         for ($i = 0; $i < $jobs; $i++) {
             Artisan::call('queue:work', ['connection' => 'redis', '--once' => true, '--sleep' => 0, '--tries' => 1]);
         }
+    }
+
+    /**
+     * Two other workers are in the middle of requests for the busy account.
+     */
+    private function whileBusyAccountUsesItsShare(callable $callback): void
+    {
+        $occupySlot = fn (callable $callback) => Redis::funnel("account:{$this->busy->account_id}:requests")
+            ->limit(2)->releaseAfter(40)->block(0)->then($callback);
+
+        $occupySlot(fn () => $occupySlot($callback));
+    }
+
+    private function freeSlotsOfBusyAccount(): void
+    {
+        Redis::del("account:{$this->busy->account_id}:requests1", "account:{$this->busy->account_id}:requests2");
     }
 
     private function runWithoutAcknowledging(Job $delivery): void
