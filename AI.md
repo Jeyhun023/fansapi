@@ -6,7 +6,7 @@ I used Claude Code (Claude Opus 5.5) for the analysis, most of the code, the tes
 
 ## What was checked
 
-- **Live retrieval:** `madison420ivy` was fetched from the real site, directly and through Horizon, and all 88 fields were stored. The signing code reproduced all 8 signatures captured from the real web client. Three of them are test cases.
+- **Live retrieval:** `madison420ivy` was fetched from the real site, directly and through Horizon, and all 88 fields were stored. Six other public profiles, free and paid, also worked through Horizon. Six usernames that do not exist returned HTTP 404, and a browser showed the same for the two I compared. The signing code reproduced all 8 signatures captured from the real web client. Three of them are test cases.
 - **The incident:** the tests were run against the broken handler first and failed, then against the fixed one and passed.
 - **The tests themselves:** six protections were removed one at a time, such as the revision check, the account pause and the call limit. At least one test failed each time.
 - **Concurrency:** 20 processes wrote to the same new profile at once, three times. There was always one row with the newest revision. This was a one-off check and its script is not in the repository.
@@ -21,7 +21,7 @@ I used Claude Code (Claude Opus 5.5) for the analysis, most of the code, the tes
 
 ## Not verified
 
-- Any other live profile, and live fetching at volume. Only a handful of live requests were made, all for one profile.
+- Live fetching at volume. Only a small number of live requests were made, for seven profiles, all with more than 100,000 likes.
 - How OnlyFans itself rate limits. The 429 and 500 cases come from the brief and a local mock.
 - How often the signing values change. They worked on 8 and 9 December 2026.
 - Losing Redis, PostgreSQL or a whole server. Only a single worker was killed.
