@@ -3,9 +3,6 @@
 
 username ?= madison420ivy
 
-artisan = docker compose exec app php artisan
-workload = docker compose --progress quiet run --rm workload
-
 help: ## Show this list
 	@awk 'BEGIN {FS = ":.*## "; printf "\nUsage: make \033[36m<command>\033[0m\n\n"} \
 		/^[a-z]+:.*## / {printf "  \033[36m%-11s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,24 +22,24 @@ fetch: ## Fetch a live profile now and print it (username=madison420ivy)
 	@docker compose exec -e LOG_CHANNEL=null app php artisan profile:fetch $(username) --sync
 
 refresh: ## Fetch a live profile through Horizon (username=madison420ivy)
-	@$(artisan) profile:fetch $(username)
+	@docker compose exec app php artisan profile:fetch $(username)
 
 logs: ## Follow the worker logs
 	@docker compose logs -f --no-log-prefix horizon
 
 test: ## Run all tests
-	@$(artisan) test
+	@docker compose exec app php artisan test
 
 reproduce: ## Reproduce the incident: 4 tests fail on the broken handler
 	@docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest || true
 	@printf "\nThe 4 failures above are the incident. 'make test' runs the same tests on the fixed handler.\n"
 
 workload: ## Compare the broken and the fixed handler (about a minute)
-	@$(workload)
+	@docker compose --progress quiet run --rm workload
 	@docker compose --progress quiet stop upstream
 
 crash: ## Kill a real worker and watch its job recover (about 95 seconds)
-	@$(workload) php artisan workload:crash
+	@docker compose --progress quiet run --rm workload php artisan workload:crash
 	@docker compose --progress quiet stop upstream
 
 lint: ## Fix the code style
