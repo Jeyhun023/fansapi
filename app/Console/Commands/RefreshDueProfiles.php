@@ -14,8 +14,8 @@ class RefreshDueProfiles extends Command
 
     public function handle(): int
     {
-        Profile::query()->due()->select('id')->lazyById(1000)
-            ->each(fn (Profile $profile) => RefreshProfile::dispatch($profile->id));
+        Profile::query()->due()->select('id', 'account_id')->lazyById(1000)
+            ->each(fn (Profile $profile) => RefreshProfile::dispatch($profile));
 
         return self::SUCCESS;
     }

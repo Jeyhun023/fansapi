@@ -6,13 +6,11 @@ use App\Jobs\RefreshProfile;
 use App\Models\Account;
 use App\Models\Profile;
 use App\Models\RefreshOutcome;
-use App\OnlyFans\InvalidProfileResponse;
 use App\OnlyFans\ProfileData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
-use Throwable;
 
 class RefreshProfileTest extends TestCase
 {
@@ -50,7 +48,7 @@ class RefreshProfileTest extends TestCase
     {
         Http::fake(['*' => Http::response($body)]);
 
-        $this->assertThrows(fn () => RefreshProfile::dispatchSync($this->profile->id), InvalidProfileResponse::class);
+        RefreshProfile::dispatchSync($this->profile);
 
         $this->profile->refresh();
         $this->assertSame(120_000, $this->profile->likes);
@@ -65,7 +63,7 @@ class RefreshProfileTest extends TestCase
     {
         Http::fake(['*' => Http::response('{"profile":{"likes":0},"revision":11}')]);
 
-        RefreshProfile::dispatchSync($this->profile->id);
+        RefreshProfile::dispatchSync($this->profile);
 
         $this->assertSame(0, $this->profile->refresh()->likes);
         $this->assertEquals(now(), $this->profile->last_success_at);
@@ -76,11 +74,8 @@ class RefreshProfileTest extends TestCase
         Http::fakeSequence()->pushStatus(429)->pushStatus(500)->pushFailedConnection();
 
         foreach (['HTTP 429', 'HTTP 500', 'Timeout or connection error'] as $reason) {
-            try {
-                RefreshProfile::dispatchSync($this->profile->id);
-            } catch (Throwable) {
-                // Checked through the stored reason.
-            }
+            RefreshProfile::dispatchSync($this->profile);
+            $this->travel(1)->hours(); // Past the pause a 429 causes
 
             $this->assertSame($reason, $this->profile->refresh()->last_failure_reason);
         }
@@ -92,9 +87,9 @@ class RefreshProfileTest extends TestCase
     {
         Http::fake(['*' => Http::response($this->fixture('new-format'))]);
 
-        RefreshProfile::dispatchSync($this->profile->id);
+        RefreshProfile::dispatchSync($this->profile);
         $first = $this->profile->refresh()->only(['likes', 'revision', 'data']);
-        RefreshProfile::dispatchSync($this->profile->id);
+        RefreshProfile::dispatchSync($this->profile);
 
         $this->assertSame($first, $this->profile->refresh()->only(['likes', 'revision', 'data']));
         $this->assertSame(121_000, $this->profile->likes);
@@ -122,7 +117,7 @@ class RefreshProfileTest extends TestCase
         $this->profile->update(['name' => 'Creator', 'about' => 'Bio']);
         Http::fake(['*' => Http::response($this->fixture('new-format'))]);
 
-        RefreshProfile::dispatchSync($this->profile->id);
+        RefreshProfile::dispatchSync($this->profile);
 
         $this->assertSame('Creator', $this->profile->refresh()->name);
         $this->assertSame('Bio', $this->profile->about);

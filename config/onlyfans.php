@@ -12,6 +12,19 @@ return [
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
     ),
 
+    'retry' => [
+        // Upstream calls one job may make before it gives up.
+        'max_calls' => 5,
+
+        // First delay in seconds. Doubles each time, is randomized, and never exceeds the cap.
+        'temporary_base' => (int) env('ONLYFANS_TEMPORARY_BASE', 10),
+        'rate_limit_base' => (int) env('ONLYFANS_RATE_LIMIT_BASE', 30),
+        'cap' => 900,
+    ],
+
+    // With 4 workers, one account can never use more than half of them.
+    'max_concurrent_per_account' => 2,
+
     /*
     | Values the public web client uses to sign its requests. They belong to a
     | site build (seen in build 202612081710) and can change without notice.

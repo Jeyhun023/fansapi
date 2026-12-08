@@ -23,7 +23,7 @@ class RefreshScheduleTest extends TestCase
         Http::fake(['*' => Http::response(['likes' => $likes, 'revision' => 1])]);
         $profile = Profile::track('creator');
 
-        RefreshProfile::dispatchSync($profile->id);
+        RefreshProfile::dispatchSync($profile);
 
         $this->assertEquals(now()->addHours($hours), $profile->refresh()->next_refresh_at);
     }
@@ -60,7 +60,7 @@ class RefreshScheduleTest extends TestCase
         $this->freezeSecond();
         $profile = Profile::track('creator');
 
-        (new RefreshProfile($profile->id))->failed(null);
+        (new RefreshProfile($profile))->failed(null);
 
         $this->assertEquals(now()->addHour(), $profile->refresh()->next_refresh_at);
     }

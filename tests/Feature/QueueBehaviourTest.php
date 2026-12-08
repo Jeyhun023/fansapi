@@ -1,0 +1,225 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\RefreshProfile;
+use App\Models\Profile;
+use App\Models\RefreshAttempt;
+use App\OnlyFans\AccountThrottle;
+use Illuminate\Contracts\Queue\Job;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\TestCase;
+
+/**
+ * Runs jobs through a real Redis queue and the real queue worker.
+ */
+class QueueBehaviourTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Profile $busy;
+
+    private Profile $healthy;
+
+    /** @var list<string> Usernames requested from the upstream, in order */
+    private array $calls = [];
+
+    private bool $busyAccountIsRateLimited = false;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->assertSame('14', (string) config('database.redis.default.database'), 'Refusing to flush a real Redis database.');
+        Redis::connection()->flushdb();
+
+        $this->freezeSecond();
+        $this->busy = Profile::track('busy-1', 'busy');
+        $this->healthy = Profile::track('healthy-1', 'healthy');
+    }
+
+    #[TestWith([429, 'rate_limited'])]
+    #[TestWith([500, 'temporary'])]
+    #[TestWith([503, 'temporary'])]
+    public function test_recoverable_failures_go_back_to_the_queue(int $status, string $outcome): void
+    {
+        Http::fake(['*' => Http::response('', $status)]);
+
+        $this->push($this->busy);
+        $this->work();
+
+        $this->assertSame(1, $this->delayedJobs());
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertSame([$outcome], RefreshAttempt::pluck('outcome')->all());
+    }
+
+    #[TestWith([400, '', 'permanent'])]
+    #[TestWith([404, '', 'permanent'])]
+    #[TestWith([200, '{"revision":11}', 'invalid'])]
+    public function test_other_failures_are_not_retried(int $status, string $body, string $outcome): void
+    {
+        Http::fake(['*' => Http::response($body, $status)]);
+
+        $this->push($this->busy);
+        $this->work();
+
+        $this->assertSame(0, $this->delayedJobs());
+        $this->assertDatabaseCount('failed_jobs', 1);
+        $this->assertSame([$outcome], RefreshAttempt::pluck('outcome')->all());
+        $this->assertEquals(now()->addHour(), $this->busy->refresh()->next_refresh_at);
+    }
+
+    public function test_a_timeout_is_retried_but_only_five_times(): void
+    {
+        Http::fake(['*' => Http::failedConnection()]);
+        $this->push($this->busy);
+
+        for ($i = 0; $i < 8; $i++) {
+            $this->work();
+            $this->travel(5)->minutes();
+        }
+
+        $this->assertSame([1, 2, 3, 4, 5], RefreshAttempt::orderBy('id')->pluck('number')->all());
+        $this->assertSame(0, $this->delayedJobs());
+        $this->assertDatabaseCount('failed_jobs', 1);
+    }
+
+    public function test_a_rate_limit_pauses_only_its_own_account(): void
+    {
+        $this->fakeUpstream();
+        $this->busyAccountIsRateLimited = true;
+
+        $this->push($this->busy, Profile::track('busy-2', 'busy'), Profile::track('busy-3', 'busy'), $this->healthy);
+        $this->work(4);
+
+        $this->assertSame(['busy-1', 'healthy-1'], $this->calls, 'Paused jobs must not call the upstream.');
+        $this->assertSame(3, $this->delayedJobs());
+        $this->assertSame(121_000, $this->healthy->refresh()->likes);
+    }
+
+    public function test_a_paused_account_recovers_when_the_rate_limit_clears(): void
+    {
+        $this->fakeUpstream();
+        $this->busyAccountIsRateLimited = true;
+        $this->push($this->busy, Profile::track('busy-2', 'busy'));
+        $this->work(2);
+
+        $this->busyAccountIsRateLimited = false;
+        $this->travel(1)->minutes();
+        $this->work(2);
+
+        $this->assertSame(['busy-1', 'busy-1', 'busy-2'], collect($this->calls)->sort()->values()->all());
+        $this->assertSame([121_000, 121_000], Profile::where('username', 'like', 'busy-%')->pluck('likes')->all());
+        $this->assertSame(0, $this->delayedJobs());
+    }
+
+    public function test_pause_is_randomized_and_respects_retry_after(): void
+    {
+        $throttle = new AccountThrottle;
+
+        $pauses = collect(range(1, 50))->map(fn (int $account) => $throttle->pause($account, null));
+        $this->assertGreaterThanOrEqual(15, $pauses->min());
+        $this->assertLessThanOrEqual(30, $pauses->max());
+        $this->assertGreaterThan(1, $pauses->unique()->count());
+
+        $withRetryAfter = $throttle->pause(100, 120);
+        $this->assertGreaterThanOrEqual(120, $withRetryAfter);
+        $this->assertLessThanOrEqual(125, $withRetryAfter);
+    }
+
+    public function test_an_account_cannot_use_more_than_its_share_of_workers(): void
+    {
+        $this->fakeUpstream();
+        $this->push($this->busy, $this->healthy);
+
+        // Two other workers are in the middle of requests for the busy account.
+        $occupySlot = fn (callable $whileOccupied) => Redis::funnel("account:{$this->busy->account_id}:requests")
+            ->limit(2)->releaseAfter(40)->block(0)->then($whileOccupied);
+        $occupySlot(fn () => $occupySlot(fn () => $this->work(2)));
+
+        $this->assertSame(['healthy-1'], $this->calls);
+        $this->assertSame(1, $this->delayedJobs());
+    }
+
+    public function test_replaying_a_job_after_its_database_write_is_harmless(): void
+    {
+        Http::fake(['*' => Http::response($this->fixture('new-format'))]);
+        $this->push($this->busy);
+
+        // First delivery: the data is saved, then the worker "dies" before it
+        // can remove the job from Redis.
+        $this->runWithoutAcknowledging(Queue::connection('redis')->pop());
+        $saved = $this->busy->refresh()->only(['likes', 'revision', 'data']);
+        $this->assertSame(121_000, $saved['likes']);
+
+        // Until retry_after (90s) has passed, no other worker can get the job.
+        $this->travel(89)->seconds();
+        $this->work();
+        $this->assertSame(1, RefreshAttempt::count());
+
+        $this->travel(2)->seconds();
+        $this->work();
+
+        $this->assertSame(['updated', 'unchanged'], RefreshAttempt::orderBy('id')->pluck('outcome')->all());
+        $this->assertSame(1, RefreshAttempt::distinct()->count('job_id'));
+        $this->assertSame($saved, $this->busy->refresh()->only(['likes', 'revision', 'data']));
+        $this->assertSame(0, Queue::connection('redis')->size());
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
+    public function test_timeouts_are_ordered_so_a_running_job_is_not_delivered_twice(): void
+    {
+        $http = config('onlyfans.connect_timeout') + config('onlyfans.timeout');
+        $job = (new RefreshProfile($this->busy))->timeout;
+        $worker = config('horizon.defaults.refresh.timeout');
+        $retryAfter = config('queue.connections.redis.retry_after');
+
+        $this->assertLessThan($job, $http);
+        $this->assertLessThan($worker, $job);
+        $this->assertLessThan($retryAfter, $worker);
+    }
+
+    private function push(Profile ...$profiles): void
+    {
+        foreach ($profiles as $profile) {
+            RefreshProfile::dispatch($profile)->onConnection('redis');
+        }
+    }
+
+    private function work(int $jobs = 1): void
+    {
+        for ($i = 0; $i < $jobs; $i++) {
+            Artisan::call('queue:work', ['connection' => 'redis', '--once' => true, '--sleep' => 0, '--tries' => 1]);
+        }
+    }
+
+    private function runWithoutAcknowledging(Job $delivery): void
+    {
+        $job = unserialize($delivery->payload()['data']['command']);
+        $job->setJob($delivery);
+
+        $this->app->call([$job, 'handle']);
+    }
+
+    private function delayedJobs(): int
+    {
+        return Queue::connection('redis')->delayedSize();
+    }
+
+    private function fakeUpstream(): void
+    {
+        Http::fake(function (Request $request) {
+            $this->calls[] = $username = basename($request->url());
+
+            return $this->busyAccountIsRateLimited && str_starts_with($username, 'busy')
+                ? Http::response('', 429)
+                : Http::response($this->fixture('new-format'));
+        });
+    }
+}

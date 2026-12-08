@@ -8,7 +8,6 @@ use App\Models\Profile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
-use Throwable;
 
 /**
  * What a refresh must do with good and bad upstream responses.
@@ -86,11 +85,7 @@ class DataProtectionTest extends TestCase
     {
         $job = getenv('HANDLER') === 'broken' ? BrokenRefreshProfile::class : RefreshProfile::class;
 
-        try {
-            $job::dispatchSync($this->profile->id);
-        } catch (Throwable) {
-            // A failed refresh may fail the job. What matters here is the stored data.
-        }
+        $job::dispatchSync($this->profile);
 
         $this->profile->refresh();
     }

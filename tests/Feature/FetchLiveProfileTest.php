@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;
-use App\OnlyFans\InvalidProfileResponse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -20,7 +19,7 @@ class FetchLiveProfileTest extends TestCase
         Http::fake(['onlyfans.com/api2/v2/users/madison420ivy' => Http::response($this->fixture('live-profile'))]);
         $profile = Profile::track('madison420ivy');
 
-        RefreshProfile::dispatchSync($profile->id);
+        RefreshProfile::dispatchSync($profile);
 
         $profile->refresh();
         $this->assertSame(617029, $profile->likes);
@@ -39,9 +38,10 @@ class FetchLiveProfileTest extends TestCase
         Http::fake(['*' => Http::response($this->fixture('live-profile'))]);
         $profile = Profile::track('someone-else');
 
-        $this->assertThrows(fn () => RefreshProfile::dispatchSync($profile->id), InvalidProfileResponse::class);
+        RefreshProfile::dispatchSync($profile);
 
         $this->assertNull($profile->refresh()->likes);
+        $this->assertSame('Response does not describe the requested profile.', $profile->last_failure_reason);
         $this->assertNull($profile->last_success_at);
     }
 

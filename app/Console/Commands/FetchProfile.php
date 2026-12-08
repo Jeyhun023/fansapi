@@ -17,14 +17,21 @@ class FetchProfile extends Command
         $profile = Profile::track($this->argument('username'));
 
         if (! $this->option('sync')) {
-            RefreshProfile::dispatch($profile->id);
+            RefreshProfile::dispatch($profile);
             $this->info("Queued {$profile->username}.");
 
             return self::SUCCESS;
         }
 
-        RefreshProfile::dispatchSync($profile->id);
+        $startedAt = now()->startOfSecond();
+        RefreshProfile::dispatchSync($profile);
         $profile->refresh();
+
+        if (! $profile->last_success_at?->gte($startedAt)) {
+            $this->error('Not refreshed: '.($profile->last_failure_reason ?? 'the account is paused or busy'));
+
+            return self::FAILURE;
+        }
 
         $this->table(['Field', 'Value'], [
             ['OnlyFans ID', $profile->onlyfans_id],

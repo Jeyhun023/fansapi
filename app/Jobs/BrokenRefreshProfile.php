@@ -17,7 +17,12 @@ class BrokenRefreshProfile implements ShouldQueue
 
     public int $timeout = 30;
 
-    public function __construct(public readonly int $profileId) {}
+    public readonly int $profileId;
+
+    public function __construct(Profile $profile)
+    {
+        $this->profileId = $profile->id;
+    }
 
     public function handle(OnlyFansClient $client): void
     {

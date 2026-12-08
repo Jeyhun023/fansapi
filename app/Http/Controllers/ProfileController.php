@@ -22,7 +22,10 @@ class ProfileController extends Controller
 
     public function show(Profile $profile): View
     {
-        return view('profiles.show', ['profile' => $profile]);
+        return view('profiles.show', [
+            'profile' => $profile,
+            'attempts' => $profile->attempts()->latest('id')->limit(10)->get(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -32,7 +35,7 @@ class ProfileController extends Controller
         ]);
 
         $profile = Profile::track($input['username']);
-        RefreshProfile::dispatch($profile->id);
+        RefreshProfile::dispatch($profile);
 
         return redirect()->route('profiles.index')->with('status', "Queued a refresh for {$profile->username}.");
     }
