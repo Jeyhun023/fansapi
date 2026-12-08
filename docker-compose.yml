@@ -14,6 +14,7 @@ x-app: &app
     - ./resources:/app/resources
     - ./routes:/app/routes
     - ./tests:/app/tests
+    - ./phpunit.xml:/app/phpunit.xml
 
 x-after-migrate: &after-migrate
   migrate:
