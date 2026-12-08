@@ -1,0 +1,77 @@
+x-app: &app
+  build: .
+  image: fansapi-app
+  # Optional local overrides. The image already contains working defaults.
+  env_file:
+    - path: .env
+      required: false
+  # Source is mounted so code can be edited without rebuilding.
+  # Restart Horizon after a change: docker compose restart horizon
+  volumes:
+    - ./app:/app/app
+    - ./config:/app/config
+    - ./database:/app/database
+    - ./resources:/app/resources
+    - ./routes:/app/routes
+    - ./tests:/app/tests
+
+x-after-migrate: &after-migrate
+  migrate:
+    condition: service_completed_successfully
+
+services:
+  migrate:
+    <<: *app
+    command: php artisan migrate --force
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on: *after-migrate
+
+  horizon:
+    <<: *app
+    command: php artisan horizon
+    # Longer than the worker timeout, so a deploy lets running jobs finish.
+    stop_grace_period: 70s
+    depends_on: *after-migrate
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    depends_on: *after-migrate
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fansapi
+      POSTGRES_USER: fansapi
+      POSTGRES_PASSWORD: fansapi
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./docker/create-test-database.sql:/docker-entrypoint-initdb.d/create-test-database.sql:ro
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U fansapi -d fansapi
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # Queued jobs survive a Redis restart and are never evicted.
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres:
+  redis:
