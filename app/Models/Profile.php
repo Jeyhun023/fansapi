@@ -2,8 +2,12 @@
 
 namespace App\Models;
 
+use App\OnlyFans\ProfileData;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 use Laravel\Scout\Searchable;
 
 class Profile extends Model
@@ -38,6 +42,65 @@ class Profile extends Model
             ['username' => strtolower($username)],
             ['account_id' => Account::createOrFirst(['name' => $account])->id],
         );
+    }
+
+    /**
+     * Store a validated response, unless newer data is already stored.
+     *
+     * The revision check is part of the UPDATE, so the database decides even
+     * when several workers hold an outdated copy of this model.
+     */
+    public function applyRefresh(ProfileData $data): RefreshOutcome
+    {
+        $refreshed = [
+            'last_success_at' => now(),
+            'next_refresh_at' => now()->addHours(self::refreshIntervalHours($data->likes)),
+        ];
+
+        $updated = self::whereKey($this->id)
+            ->where(fn (Builder $query) => $query->whereNull('revision')->orWhere('revision', '<', $data->revision))
+            ->update([
+                'likes' => $data->likes,
+                'revision' => $data->revision,
+                'data' => json_encode($data->payload, JSON_THROW_ON_ERROR),
+                ...$data->details(),
+                ...$refreshed,
+            ]);
+
+        if ($updated) {
+            $this->refresh()->searchable();
+
+            return RefreshOutcome::Updated;
+        }
+
+        $unchanged = self::whereKey($this->id)->where('revision', $data->revision)->update($refreshed);
+
+        return $unchanged ? RefreshOutcome::Unchanged : RefreshOutcome::Stale;
+    }
+
+    /**
+     * Only touches the failure fields. The last valid data stays as it is.
+     */
+    public function recordFailure(string $reason): void
+    {
+        $this->update([
+            'last_failure_at' => now(),
+            'last_failure_reason' => Str::limit($reason, 200),
+        ]);
+    }
+
+    /**
+     * Exactly 100,000 likes belongs to the 72-hour group.
+     */
+    public static function refreshIntervalHours(int $likes): int
+    {
+        return $likes > 100_000 ? 24 : 72;
+    }
+
+    #[Scope]
+    protected function due(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNull('next_refresh_at')->orWhere('next_refresh_at', '<=', now()));
     }
 
     public function toSearchableArray(): array

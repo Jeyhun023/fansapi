@@ -1,0 +1,137 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\RefreshProfile;
+use App\Models\Account;
+use App\Models\Profile;
+use App\Models\RefreshOutcome;
+use App\OnlyFans\InvalidProfileResponse;
+use App\OnlyFans\ProfileData;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+use Throwable;
+
+class RefreshProfileTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Profile $profile;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->freezeSecond();
+
+        $this->profile = Profile::track('creator');
+        $this->profile->update(['likes' => 120_000, 'revision' => 10, 'last_success_at' => now()->subDay()]);
+    }
+
+    public static function invalidBodies(): array
+    {
+        return [
+            'missing likes, old format' => ['{"revision":11}'],
+            'missing likes, new format' => ['{"profile":{},"revision":11}'],
+            'null likes' => ['{"likes":null,"revision":11}'],
+            'negative likes' => ['{"likes":-1,"revision":11}'],
+            'text likes' => ['{"likes":"many","revision":11}'],
+            'fractional likes' => ['{"profile":{"likes":1.5},"revision":11}'],
+            'missing revision' => ['{"likes":121000}'],
+            'not JSON' => ['<html>Maintenance</html>'],
+            'empty body' => [''],
+        ];
+    }
+
+    #[DataProvider('invalidBodies')]
+    public function test_invalid_response_changes_only_the_failure_details(string $body): void
+    {
+        Http::fake(['*' => Http::response($body)]);
+
+        $this->assertThrows(fn () => RefreshProfile::dispatchSync($this->profile->id), InvalidProfileResponse::class);
+
+        $this->profile->refresh();
+        $this->assertSame(120_000, $this->profile->likes);
+        $this->assertSame(10, $this->profile->revision);
+        $this->assertEquals(now()->subDay(), $this->profile->last_success_at);
+        $this->assertEquals(now(), $this->profile->last_attempt_at);
+        $this->assertEquals(now(), $this->profile->last_failure_at);
+        $this->assertNotEmpty($this->profile->last_failure_reason);
+    }
+
+    public function test_explicit_zero_is_valid(): void
+    {
+        Http::fake(['*' => Http::response('{"profile":{"likes":0},"revision":11}')]);
+
+        RefreshProfile::dispatchSync($this->profile->id);
+
+        $this->assertSame(0, $this->profile->refresh()->likes);
+        $this->assertEquals(now(), $this->profile->last_success_at);
+    }
+
+    public function test_failure_reason_is_recorded_for_each_kind_of_failed_request(): void
+    {
+        Http::fakeSequence()->pushStatus(429)->pushStatus(500)->pushFailedConnection();
+
+        foreach (['HTTP 429', 'HTTP 500', 'Timeout or connection error'] as $reason) {
+            try {
+                RefreshProfile::dispatchSync($this->profile->id);
+            } catch (Throwable) {
+                // Checked through the stored reason.
+            }
+
+            $this->assertSame($reason, $this->profile->refresh()->last_failure_reason);
+        }
+
+        $this->assertSame(120_000, $this->profile->likes);
+    }
+
+    public function test_running_the_same_refresh_twice_is_harmless(): void
+    {
+        Http::fake(['*' => Http::response($this->fixture('new-format'))]);
+
+        RefreshProfile::dispatchSync($this->profile->id);
+        $first = $this->profile->refresh()->only(['likes', 'revision', 'data']);
+        RefreshProfile::dispatchSync($this->profile->id);
+
+        $this->assertSame($first, $this->profile->refresh()->only(['likes', 'revision', 'data']));
+        $this->assertSame(121_000, $this->profile->likes);
+        $this->assertSame(1, Profile::count());
+    }
+
+    public function test_the_database_decides_when_two_workers_hold_the_same_old_copy(): void
+    {
+        $workerA = Profile::find($this->profile->id);
+        $workerB = Profile::find($this->profile->id);
+
+        $newer = ProfileData::fromResponse(['profile' => ['likes' => 122_000], 'revision' => 12], 'creator', 0);
+        $older = ProfileData::fromResponse(['profile' => ['likes' => 121_000], 'revision' => 11], 'creator', 0);
+
+        $this->assertSame(RefreshOutcome::Updated, $workerA->applyRefresh($newer));
+        $this->assertSame(RefreshOutcome::Stale, $workerB->applyRefresh($older));
+        $this->assertSame(RefreshOutcome::Unchanged, $workerB->applyRefresh($newer));
+
+        $this->assertSame(122_000, $this->profile->refresh()->likes);
+        $this->assertSame(12, $this->profile->revision);
+    }
+
+    public function test_a_response_without_details_keeps_the_stored_ones(): void
+    {
+        $this->profile->update(['name' => 'Creator', 'about' => 'Bio']);
+        Http::fake(['*' => Http::response($this->fixture('new-format'))]);
+
+        RefreshProfile::dispatchSync($this->profile->id);
+
+        $this->assertSame('Creator', $this->profile->refresh()->name);
+        $this->assertSame('Bio', $this->profile->about);
+    }
+
+    public function test_tracking_a_profile_twice_creates_one_row(): void
+    {
+        $this->assertSame($this->profile->id, Profile::track('Creator')->id);
+        $this->assertSame(1, Profile::count());
+        $this->assertSame(1, Account::count());
+    }
+}

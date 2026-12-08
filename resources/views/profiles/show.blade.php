@@ -11,6 +11,7 @@
         <tr><th>Last attempt</th><td>{{ $profile->last_attempt_at ?? 'Never' }}</td></tr>
         <tr><th>Last success</th><td>{{ $profile->last_success_at ?? 'Never' }}</td></tr>
         <tr><th>Last failure</th><td>{{ $profile->last_failure_at ?? 'None' }} {{ $profile->last_failure_reason }}</td></tr>
+        <tr><th>Next refresh</th><td>{{ $profile->next_refresh_at ?? 'Due now' }}</td></tr>
     </table>
 
     <h2>Full profile data</h2>

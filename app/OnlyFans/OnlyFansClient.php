@@ -13,7 +13,7 @@ final class OnlyFansClient
     {
         $timeMs = $this->currentTimeMs();
 
-        return ProfileData::fromLiveResponse($this->get($username, $timeMs)->throw()->json(), $username, $timeMs);
+        return ProfileData::fromResponse($this->get($username, $timeMs)->throw()->json(), $username, $timeMs);
     }
 
     /**

@@ -1,0 +1,50 @@
+$ docker compose exec app php artisan test
+
+   PASS  Tests\Unit\RequestSignerTest
+  ✓ it matches signatures from the real client with data set #0          0.07s
+  ✓ it matches signatures from the real client with data set #1          0.01s
+  ✓ it matches signatures from the real client with data set #2
+
+   PASS  Tests\Feature\DataProtectionTest
+  ✓ old format is accepted                                               0.14s
+  ✓ new format is accepted                                               0.02s
+  ✓ rate limit keeps the last valid data                                 0.03s
+  ✓ empty server error keeps the last valid data                         0.03s
+  ✓ older response arriving last does not overwrite newer data           0.03s
+
+   PASS  Tests\Feature\FetchLiveProfileTest
+  ✓ it stores the full profile                                           0.03s
+  ✓ it rejects a response for another profile                            0.02s
+  ✓ the page queues a refresh and lists the profile                      0.05s
+
+   PASS  Tests\Feature\HealthTest
+  ✓ app boots against the test database                                  0.02s
+
+   PASS  Tests\Feature\RefreshProfileTest
+  ✓ invalid response changes only the failure details with data set "mi… 0.03s
+  ✓ invalid response changes only the failure details with data set "mi… 0.02s
+  ✓ invalid response changes only the failure details with data set "nu… 0.02s
+  ✓ invalid response changes only the failure details with data set "ne… 0.02s
+  ✓ invalid response changes only the failure details with data set "te… 0.02s
+  ✓ invalid response changes only the failure details with data set "fr… 0.02s
+  ✓ invalid response changes only the failure details with data set "mi… 0.02s
+  ✓ invalid response changes only the failure details with data set "no… 0.02s
+  ✓ invalid response changes only the failure details with data set "em… 0.02s
+  ✓ explicit zero is valid                                               0.02s
+  ✓ failure reason is recorded for each kind of failed request           0.03s
+  ✓ running the same refresh twice is harmless                           0.02s
+  ✓ the database decides when two workers hold the same old copy         0.02s
+  ✓ a response without details keeps the stored ones                     0.02s
+  ✓ tracking a profile twice creates one row                             0.02s
+
+   PASS  Tests\Feature\RefreshScheduleTest
+  ✓ next refresh depends on likes with data set #0                       0.03s
+  ✓ next refresh depends on likes with data set #1                       0.02s
+  ✓ next refresh depends on likes with data set #2                       0.02s
+  ✓ only due profiles are queued                                         0.02s
+  ✓ a profile with a pending job is not queued again                     0.02s
+  ✓ a failed profile waits before it is queued again                     0.02s
+
+  Tests:    33 passed (119 assertions)
+  Duration: 1.01s
+
