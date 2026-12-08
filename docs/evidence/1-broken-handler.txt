@@ -1,0 +1,111 @@
+$ docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest
+
+   FAIL  Tests\Feature\DataProtectionTest
+  ✓ old format is accepted                                               0.23s
+  ⨯ new format is accepted                                               0.03s
+  ⨯ rate limit keeps the last valid data                                 0.02s
+  ⨯ empty server error keeps the last valid data                         0.02s
+  ⨯ older response arriving last does not overwrite newer data           0.02s
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\DataProtectionTest > new format is accepted
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'likes' => 121000,
+  +    'likes' => 0,
+       'counted as success' => true,
+   ]
+
+
+  at tests/Feature/DataProtectionTest.php:100
+     96▕     }
+     97▕
+     98▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     99▕     {
+  ➜ 100▕         $this->assertSame(
+    101▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+    102▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+    103▕         );
+    104▕     }
+
+  1   tests/Feature/DataProtectionTest.php:100
+  2   tests/Feature/DataProtectionTest.php:54
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\DataProtectionTest > rate limit keeps the last vali…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'likes' => 120000,
+  -    'counted as success' => false,
+  +    'likes' => 0,
+  +    'counted as success' => true,
+   ]
+
+
+  at tests/Feature/DataProtectionTest.php:100
+     96▕     }
+     97▕
+     98▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     99▕     {
+  ➜ 100▕         $this->assertSame(
+    101▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+    102▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+    103▕         );
+    104▕     }
+
+  1   tests/Feature/DataProtectionTest.php:100
+  2   tests/Feature/DataProtectionTest.php:63
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\DataProtectionTest > empty server error keeps the l…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'likes' => 120000,
+  -    'counted as success' => false,
+  +    'likes' => 0,
+  +    'counted as success' => true,
+   ]
+
+
+  at tests/Feature/DataProtectionTest.php:100
+     96▕     }
+     97▕
+     98▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     99▕     {
+  ➜ 100▕         $this->assertSame(
+    101▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+    102▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+    103▕         );
+    104▕     }
+
+  1   tests/Feature/DataProtectionTest.php:100
+  2   tests/Feature/DataProtectionTest.php:72
+
+  ────────────────────────────────────────────────────────────────────────────
+   FAILED  Tests\Feature\DataProtectionTest > older response arriving last d…
+  Failed asserting that two arrays are identical.
+   Array &0 [
+  -    'likes' => 121000,
+  -    'counted as success' => false,
+  +    'likes' => 120000,
+  +    'counted as success' => true,
+   ]
+
+
+  at tests/Feature/DataProtectionTest.php:100
+     96▕     }
+     97▕
+     98▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     99▕     {
+  ➜ 100▕         $this->assertSame(
+    101▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+    102▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+    103▕         );
+    104▕     }
+
+  1   tests/Feature/DataProtectionTest.php:100
+  2   tests/Feature/DataProtectionTest.php:82
+
+
+  Tests:    4 failed, 1 passed (5 assertions)
+  Duration: 0.38s
+
