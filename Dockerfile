@@ -1,9 +1,11 @@
-FROM php:8.4-cli-alpine
+FROM alpine:3.25
 
-RUN apk add --no-cache libpq \
-    && apk add --no-cache --virtual .build-deps postgresql-dev \
-    && docker-php-ext-install pcntl pdo_pgsql \
-    && apk del .build-deps
+# Prebuilt PHP packages: nothing is compiled, so the image builds quickly.
+RUN apk add --no-cache \
+        php84 php84-bcmath php84-ctype php84-curl php84-dom php84-fileinfo php84-iconv \
+        php84-mbstring php84-opcache php84-openssl php84-pcntl php84-pdo_pgsql php84-phar \
+        php84-posix php84-session php84-simplexml php84-tokenizer php84-xml php84-xmlwriter php84-zip \
+    && ln -sf /usr/bin/php84 /usr/bin/php
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

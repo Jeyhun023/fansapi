@@ -201,6 +201,8 @@ return [
             'connection' => 'redis',
             'queue' => ['default'],
             'balance' => false,
+            // Fixed worker count, so workload results are comparable.
+            'minProcesses' => 4,
             'maxProcesses' => 4,
             'maxTime' => 3600,
             'maxJobs' => 1000,
