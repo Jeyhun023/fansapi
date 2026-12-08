@@ -1,12 +1,12 @@
 $ make test
 
    PASS  Tests\Unit\RequestSignerTest
-  ✓ it matches signatures from the real client with data set #0          0.07s
+  ✓ it matches signatures from the real client with data set #0          0.06s
   ✓ it matches signatures from the real client with data set #1          0.01s
-  ✓ it matches signatures from the real client with data set #2
+  ✓ it matches signatures from the real client with data set #2          0.01s
 
    PASS  Tests\Feature\DataProtectionTest
-  ✓ old format is accepted                                               0.16s
+  ✓ old format is accepted                                               0.18s
   ✓ new format is accepted                                               0.03s
   ✓ rate limit keeps the last valid data                                 0.03s
   ✓ empty server error keeps the last valid data                         0.03s
@@ -18,47 +18,47 @@ $ make test
   ✓ the page queues a refresh and lists the profile                      0.05s
 
    PASS  Tests\Feature\HealthTest
-  ✓ app boots against the test database                                  0.02s
+  ✓ app boots against the test database                                  0.04s
 
    PASS  Tests\Feature\QueueBehaviourTest
-  ✓ recoverable failures go back to the queue with data set #0           0.04s
+  ✓ recoverable failures go back to the queue with data set #0           0.06s
   ✓ recoverable failures go back to the queue with data set #1           0.04s
   ✓ recoverable failures go back to the queue with data set #2           0.04s
-  ✓ other failures are not retried with data set #0                      0.04s
+  ✓ other failures are not retried with data set #0                      0.05s
   ✓ other failures are not retried with data set #1                      0.04s
   ✓ other failures are not retried with data set #2                      0.04s
-  ✓ retries are limited and a timeout gets fewer with data set #0        0.07s
-  ✓ retries are limited and a timeout gets fewer with data set #1        0.06s
-  ✓ a timeout waits longer than a server error                           0.05s
+  ✓ retries are limited and a timeout gets fewer with data set #0        0.09s
+  ✓ retries are limited and a timeout gets fewer with data set #1        0.07s
+  ✓ a timeout waits longer than a server error                           0.06s
   ✓ log lines and horizon identify the account profile and job           0.05s
-  ✓ a rate limit pauses only its own account                             0.05s
-  ✓ a paused account recovers when the rate limit clears                 0.06s
+  ✓ a rate limit pauses only its own account                             0.06s
+  ✓ a paused account recovers when the rate limit clears                 0.07s
   ✓ pause is randomized and respects retry after                         0.03s
-  ✓ an account cannot use more than its share of workers                 0.05s
-  ✓ jobs of a failing account do not hold a worker while they wait       0.03s
+  ✓ an account cannot use more than its share of workers                 0.06s
+  ✓ jobs of a failing account do not hold a worker while they wait       0.04s
   ✓ a working account waits briefly for a free slot                      0.04s
-  ✓ a job does not call the upstream if the account was paused while it… 0.03s
-  ✓ replaying a job after its database write is harmless                 0.05s
+  ✓ a job does not call the upstream if the account was paused while it… 0.04s
+  ✓ replaying a job after its database write is harmless                 0.06s
   ✓ timeouts are ordered so a running job is not delivered twice         0.03s
 
    PASS  Tests\Feature\RefreshProfileTest
   ✓ invalid response changes only the failure details with data set "mi… 0.04s
-  ✓ invalid response changes only the failure details with data set "mi… 0.03s
+  ✓ invalid response changes only the failure details with data set "mi… 0.04s
   ✓ invalid response changes only the failure details with data set "nu… 0.03s
-  ✓ invalid response changes only the failure details with data set "ne… 0.03s
-  ✓ invalid response changes only the failure details with data set "te… 0.03s
-  ✓ invalid response changes only the failure details with data set "fr… 0.02s
+  ✓ invalid response changes only the failure details with data set "ne… 0.04s
+  ✓ invalid response changes only the failure details with data set "te… 0.04s
+  ✓ invalid response changes only the failure details with data set "fr… 0.03s
   ✓ invalid response changes only the failure details with data set "mi… 0.03s
   ✓ invalid response changes only the failure details with data set "no… 0.03s
   ✓ invalid response changes only the failure details with data set "em… 0.03s
   ✓ explicit zero is valid                                               0.03s
-  ✓ failure reason is recorded for each kind of failed request           0.04s
+  ✓ failure reason is recorded for each kind of failed request           0.05s
   ✓ a rejected signature is recognizable                                 0.03s
-  ✓ an unexpected error is recorded without its message                  0.02s
-  ✓ running the same refresh twice is harmless                           0.03s
+  ✓ an unexpected error is recorded without its message                  0.03s
+  ✓ running the same refresh twice is harmless                           0.04s
   ✓ the database decides when two workers hold the same old copy         0.02s
   ✓ a wiped profile is repaired once its revision is cleared             0.04s
-  ✓ a response without details keeps the stored ones                     0.04s
+  ✓ a response without details keeps the stored ones                     0.03s
   ✓ tracking a profile twice creates one row                             0.02s
 
    PASS  Tests\Feature\RefreshScheduleTest
@@ -70,5 +70,5 @@ $ make test
   ✓ a failed profile waits before it is queued again                     0.02s
 
   Tests:    55 passed (216 assertions)
-  Duration: 2.04s
+  Duration: 2.32s
 

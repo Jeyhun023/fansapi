@@ -21,7 +21,7 @@ class RefreshScheduleTest extends TestCase
     {
         $this->freezeSecond();
         Http::fake(['*' => Http::response(['likes' => $likes, 'revision' => 1])]);
-        $profile = Profile::track('creator');
+        $profile = Profile::factory()->create();
 
         RefreshProfile::dispatchSync($profile);
 
@@ -31,10 +31,9 @@ class RefreshScheduleTest extends TestCase
     public function test_only_due_profiles_are_queued(): void
     {
         Queue::fake();
-        $new = Profile::track('new');
-        $due = Profile::track('due');
-        $due->update(['next_refresh_at' => now()->subMinute()]);
-        Profile::track('fresh')->update(['next_refresh_at' => now()->addHour()]);
+        $new = Profile::factory()->create();
+        $due = Profile::factory()->create(['next_refresh_at' => now()->subMinute()]);
+        Profile::factory()->create(['next_refresh_at' => now()->addHour()]);
 
         $this->artisan('profiles:refresh-due');
 
@@ -47,7 +46,7 @@ class RefreshScheduleTest extends TestCase
     public function test_a_profile_with_a_pending_job_is_not_queued_again(): void
     {
         Queue::fake();
-        Profile::track('creator');
+        Profile::factory()->create();
 
         $this->artisan('profiles:refresh-due');
         $this->artisan('profiles:refresh-due');
@@ -58,7 +57,7 @@ class RefreshScheduleTest extends TestCase
     public function test_a_failed_profile_waits_before_it_is_queued_again(): void
     {
         $this->freezeSecond();
-        $profile = Profile::track('creator');
+        $profile = Profile::factory()->create();
 
         (new RefreshProfile($profile))->failed(null);
 

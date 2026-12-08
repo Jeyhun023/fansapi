@@ -2,19 +2,18 @@
 
 namespace App\Jobs;
 
+use App\Enums\FailureType;
+use App\Enums\RefreshOutcome;
+use App\Exceptions\ProfileFetchException;
 use App\Jobs\Middleware\LimitAccount;
 use App\Models\Profile;
 use App\Models\RefreshAttempt;
-use App\OnlyFans\AccountThrottle;
-use App\OnlyFans\FailureType;
-use App\OnlyFans\InvalidProfileResponse;
-use App\OnlyFans\OnlyFansClient;
-use App\OnlyFans\RetryDelay;
+use App\Services\OnlyFans\AccountThrottle;
+use App\Services\OnlyFans\OnlyFansClient;
+use App\Services\OnlyFans\RetryDelay;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\Attributes\Backoff;
 use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\RetryFor;
@@ -86,7 +85,7 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
 
         // Only possible when earlier attempts died without an outcome.
         if ($attempt->number > config('onlyfans.retry.max_calls')) {
-            $attempt->finish('abandoned');
+            $attempt->finish(RefreshOutcome::Abandoned);
             $this->fail(new MaxAttemptsExceededException('Too many attempts ended without a result.'));
 
             return;
@@ -96,14 +95,14 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
 
         try {
             $data = $client->profile($profile->username);
-        } catch (RequestException|ConnectionException|InvalidProfileResponse $exception) {
+        } catch (ProfileFetchException $exception) {
             $this->handleFailure($exception, $profile, $attempt, $throttle);
 
             return;
         }
 
         $outcome = $profile->applyRefresh($data);
-        $attempt->finish($outcome->value);
+        $attempt->finish($outcome);
         $throttle->recordSuccess($this->accountId);
 
         Log::info('Profile refresh finished', [
@@ -124,10 +123,8 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
         $this->shareLogContext();
 
         $reason = match (true) {
-            // handleFailure() has already recorded these.
-            $exception instanceof RequestException,
-            $exception instanceof ConnectionException,
-            $exception instanceof InvalidProfileResponse => null,
+            // handleFailure() has already recorded this one.
+            $exception instanceof ProfileFetchException => null,
             $exception instanceof MaxAttemptsExceededException => 'Retry limit reached',
             // Only the type: the message could contain data that does not belong here.
             default => 'Unexpected error: '.($exception ? class_basename($exception) : 'unknown'),
@@ -162,19 +159,19 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
     }
 
     private function handleFailure(
-        RequestException|ConnectionException|InvalidProfileResponse $exception,
+        ProfileFetchException $exception,
         Profile $profile,
         RefreshAttempt $attempt,
         AccountThrottle $throttle,
     ): void {
-        $type = FailureType::of($exception);
-        $reason = $this->describe($exception, $type);
+        $type = $exception->type;
+        $reason = $exception->getMessage();
 
         $profile->recordFailure($reason);
-        $attempt->finish($type->value, $reason);
+        $attempt->finish($type, $reason);
 
         $retryIn = match ($type) {
-            FailureType::RateLimited => $throttle->pause($this->accountId, $this->retryAfter($exception)) + random_int(0, 5),
+            FailureType::RateLimited => $throttle->pause($this->accountId, $exception->retryAfter) + random_int(0, 5),
             FailureType::Timeout => RetryDelay::seconds($attempt->number, config('onlyfans.retry.timeout_base')),
             FailureType::Temporary => RetryDelay::seconds($attempt->number, config('onlyfans.retry.temporary_base')),
             FailureType::Invalid, FailureType::Permanent => null,
@@ -197,39 +194,6 @@ class RefreshProfile implements ShouldBeUnique, ShouldQueue
         ]);
 
         $retryIn === null ? $this->fail($exception) : $this->release($retryIn);
-    }
-
-    private function describe(RequestException|ConnectionException|InvalidProfileResponse $exception, FailureType $type): string
-    {
-        if ($exception instanceof InvalidProfileResponse) {
-            return $exception->getMessage();
-        }
-
-        if ($exception instanceof ConnectionException) {
-            return $type === FailureType::Timeout ? 'Timeout' : 'Connection error';
-        }
-
-        $status = $exception->response->status();
-
-        return $status === 400
-            ? 'HTTP 400: the signing values may be outdated, see docs/signing.md'
-            : "HTTP {$status}";
-    }
-
-    /**
-     * Retry-After is either a number of seconds or a date. Often it is missing.
-     */
-    private function retryAfter(RequestException $exception): ?int
-    {
-        $header = $exception->response->header('Retry-After');
-
-        if (ctype_digit($header)) {
-            return (int) $header;
-        }
-
-        $date = $header === '' ? false : strtotime($header);
-
-        return $date === false ? null : max(0, $date - now()->getTimestamp());
     }
 
     private function jobId(): string

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreProfileRequest;
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;
 use Illuminate\Http\RedirectResponse;
@@ -28,13 +29,9 @@ class ProfileController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreProfileRequest $request): RedirectResponse
     {
-        $input = $request->validate([
-            'username' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/'],
-        ]);
-
-        $profile = Profile::track($input['username']);
+        $profile = Profile::track($request->validated('username'));
         RefreshProfile::dispatch($profile);
 
         return redirect()->route('profiles.index')->with('status', "Queued a refresh for {$profile->username}.");

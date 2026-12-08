@@ -1,6 +1,6 @@
 <?php
 
-namespace App\OnlyFans;
+namespace App\Services\OnlyFans;
 
 final class RetryDelay
 {

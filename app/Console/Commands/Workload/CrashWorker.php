@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\Console\Commands\Workload;
 
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;

@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\BrokenRefreshProfile;
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;
+use App\Workload\BrokenRefreshProfile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -27,12 +27,7 @@ class DataProtectionTest extends TestCase
 
         $this->freezeSecond();
 
-        $this->profile = Profile::track('creator');
-        $this->profile->update([
-            'likes' => 120_000,
-            'revision' => 10,
-            'last_success_at' => now()->subDay(),
-        ]);
+        $this->profile = Profile::factory()->withValidData()->create();
     }
 
     public function test_old_format_is_accepted(): void

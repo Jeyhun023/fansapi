@@ -1,7 +1,11 @@
 <?php
 
-namespace App\OnlyFans;
+namespace App\Services\OnlyFans;
 
+use App\Data\ProfileData;
+use App\Exceptions\ProfileFetchException;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
@@ -9,11 +13,20 @@ final class OnlyFansClient
 {
     public function __construct(private RequestSigner $signer) {}
 
+    /**
+     * @throws ProfileFetchException
+     */
     public function profile(string $username): ProfileData
     {
         $timeMs = $this->currentTimeMs();
 
-        return ProfileData::fromResponse($this->get($username, $timeMs)->throw()->json(), $username, $timeMs);
+        try {
+            $response = $this->get($username, $timeMs)->throw();
+        } catch (RequestException|ConnectionException $exception) {
+            throw ProfileFetchException::fromHttpError($exception);
+        }
+
+        return ProfileData::fromResponse($response->json(), $username, $timeMs);
     }
 
     /**

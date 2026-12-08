@@ -1,7 +1,7 @@
 $ make reproduce
 
    FAIL  Tests\Feature\DataProtectionTest
-  ✓ old format is accepted                                               0.21s
+  ✓ old format is accepted                                               0.26s
   ⨯ new format is accepted                                               0.02s
   ⨯ rate limit keeps the last valid data                                 0.02s
   ⨯ empty server error keeps the last valid data                         0.02s
@@ -16,19 +16,19 @@ $ make reproduce
    ]
 
 
-  at tests/Feature/DataProtectionTest.php:95
-     91▕     }
-     92▕
-     93▕     private function assertStored(int $likes, bool $countedAsSuccess): void
-     94▕     {
-  ➜  95▕         $this->assertSame(
-     96▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
-     97▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
-     98▕         );
-     99▕     }
+  at tests/Feature/DataProtectionTest.php:90
+     86▕     }
+     87▕
+     88▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     89▕     {
+  ➜  90▕         $this->assertSame(
+     91▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+     92▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+     93▕         );
+     94▕     }
 
-  1   tests/Feature/DataProtectionTest.php:95
-  2   tests/Feature/DataProtectionTest.php:53
+  1   tests/Feature/DataProtectionTest.php:90
+  2   tests/Feature/DataProtectionTest.php:48
 
   ────────────────────────────────────────────────────────────────────────────
    FAILED  Tests\Feature\DataProtectionTest > rate limit keeps the last vali…
@@ -41,19 +41,19 @@ $ make reproduce
    ]
 
 
-  at tests/Feature/DataProtectionTest.php:95
-     91▕     }
-     92▕
-     93▕     private function assertStored(int $likes, bool $countedAsSuccess): void
-     94▕     {
-  ➜  95▕         $this->assertSame(
-     96▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
-     97▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
-     98▕         );
-     99▕     }
+  at tests/Feature/DataProtectionTest.php:90
+     86▕     }
+     87▕
+     88▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     89▕     {
+  ➜  90▕         $this->assertSame(
+     91▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+     92▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+     93▕         );
+     94▕     }
 
-  1   tests/Feature/DataProtectionTest.php:95
-  2   tests/Feature/DataProtectionTest.php:62
+  1   tests/Feature/DataProtectionTest.php:90
+  2   tests/Feature/DataProtectionTest.php:57
 
   ────────────────────────────────────────────────────────────────────────────
    FAILED  Tests\Feature\DataProtectionTest > empty server error keeps the l…
@@ -66,19 +66,19 @@ $ make reproduce
    ]
 
 
-  at tests/Feature/DataProtectionTest.php:95
-     91▕     }
-     92▕
-     93▕     private function assertStored(int $likes, bool $countedAsSuccess): void
-     94▕     {
-  ➜  95▕         $this->assertSame(
-     96▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
-     97▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
-     98▕         );
-     99▕     }
+  at tests/Feature/DataProtectionTest.php:90
+     86▕     }
+     87▕
+     88▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     89▕     {
+  ➜  90▕         $this->assertSame(
+     91▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+     92▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+     93▕         );
+     94▕     }
 
-  1   tests/Feature/DataProtectionTest.php:95
-  2   tests/Feature/DataProtectionTest.php:71
+  1   tests/Feature/DataProtectionTest.php:90
+  2   tests/Feature/DataProtectionTest.php:66
 
   ────────────────────────────────────────────────────────────────────────────
    FAILED  Tests\Feature\DataProtectionTest > older response arriving last d…
@@ -91,23 +91,23 @@ $ make reproduce
    ]
 
 
-  at tests/Feature/DataProtectionTest.php:95
-     91▕     }
-     92▕
-     93▕     private function assertStored(int $likes, bool $countedAsSuccess): void
-     94▕     {
-  ➜  95▕         $this->assertSame(
-     96▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
-     97▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
-     98▕         );
-     99▕     }
+  at tests/Feature/DataProtectionTest.php:90
+     86▕     }
+     87▕
+     88▕     private function assertStored(int $likes, bool $countedAsSuccess): void
+     89▕     {
+  ➜  90▕         $this->assertSame(
+     91▕             ['likes' => $likes, 'counted as success' => $countedAsSuccess],
+     92▕             ['likes' => $this->profile->likes, 'counted as success' => $this->profile->last_success_at->equalTo(now())],
+     93▕         );
+     94▕     }
 
-  1   tests/Feature/DataProtectionTest.php:95
-  2   tests/Feature/DataProtectionTest.php:81
+  1   tests/Feature/DataProtectionTest.php:90
+  2   tests/Feature/DataProtectionTest.php:76
 
 
   Tests:    4 failed, 1 passed (5 assertions)
-  Duration: 0.37s
+  Duration: 0.43s
 
 
 The 4 failures above are the incident. 'make test' runs the same tests on the fixed handler.

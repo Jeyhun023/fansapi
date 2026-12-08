@@ -1,9 +1,6 @@
 <?php
 
-namespace App\OnlyFans;
-
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
+namespace App\Enums;
 
 enum FailureType: string
 {
@@ -22,18 +19,8 @@ enum FailureType: string
     /** Other 4xx, such as an unknown profile or a rejected signature. */
     case Permanent = 'permanent';
 
-    public static function of(RequestException|ConnectionException|InvalidProfileResponse $exception): self
+    public static function fromStatus(int $status): self
     {
-        if ($exception instanceof InvalidProfileResponse) {
-            return self::Invalid;
-        }
-
-        if ($exception instanceof ConnectionException) {
-            return str_contains($exception->getMessage(), 'cURL error 28') ? self::Timeout : self::Temporary;
-        }
-
-        $status = $exception->response->status();
-
         return match (true) {
             $status === 429 => self::RateLimited,
             $status === 408, $status >= 500 => self::Temporary,

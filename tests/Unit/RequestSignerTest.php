@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\OnlyFans\RequestSigner;
+use App\Services\OnlyFans\RequestSigner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 

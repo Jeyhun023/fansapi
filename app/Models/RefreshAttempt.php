@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\FailureType;
+use App\Enums\RefreshOutcome;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
@@ -35,9 +37,9 @@ class RefreshAttempt extends Model
         ]);
     }
 
-    public function finish(string $outcome, ?string $reason = null): void
+    public function finish(RefreshOutcome|FailureType $outcome, ?string $reason = null): void
     {
-        $this->update(['outcome' => $outcome, 'reason' => $reason, 'finished_at' => now()]);
+        $this->update(['outcome' => $outcome->value, 'reason' => $reason, 'finished_at' => now()]);
     }
 
     public function prunable(): Builder

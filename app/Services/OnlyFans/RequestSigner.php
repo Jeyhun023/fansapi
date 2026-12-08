@@ -1,6 +1,6 @@
 <?php
 
-namespace App\OnlyFans;
+namespace App\Services\OnlyFans;
 
 /**
  * Builds the headers the public OnlyFans web client sends when logged out.

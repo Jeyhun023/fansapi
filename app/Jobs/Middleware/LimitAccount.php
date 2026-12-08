@@ -3,7 +3,7 @@
 namespace App\Jobs\Middleware;
 
 use App\Jobs\RefreshProfile;
-use App\OnlyFans\AccountThrottle;
+use App\Services\OnlyFans\AccountThrottle;
 use Closure;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;

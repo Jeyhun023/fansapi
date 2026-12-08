@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
-use App\OnlyFans\ProfileData;
+use App\Data\ProfileData;
+use App\Enums\RefreshOutcome;
+use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,7 +16,14 @@ use Laravel\Scout\Searchable;
 
 class Profile extends Model
 {
-    use Searchable;
+    /** @use HasFactory<ProfileFactory> */
+    use HasFactory, Searchable;
+
+    private const POPULAR_ABOVE_LIKES = 100_000;
+
+    private const POPULAR_REFRESH_HOURS = 24;
+
+    private const DEFAULT_REFRESH_HOURS = 72;
 
     protected $guarded = [];
 
@@ -100,7 +110,7 @@ class Profile extends Model
      */
     public static function refreshIntervalHours(int $likes): int
     {
-        return $likes > 100_000 ? 24 : 72;
+        return $likes > self::POPULAR_ABOVE_LIKES ? self::POPULAR_REFRESH_HOURS : self::DEFAULT_REFRESH_HOURS;
     }
 
     #[Scope]

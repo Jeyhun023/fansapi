@@ -2,11 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Data\ProfileData;
+use App\Enums\RefreshOutcome;
 use App\Jobs\RefreshProfile;
 use App\Models\Account;
 use App\Models\Profile;
-use App\Models\RefreshOutcome;
-use App\OnlyFans\ProfileData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -25,8 +25,7 @@ class RefreshProfileTest extends TestCase
 
         $this->freezeSecond();
 
-        $this->profile = Profile::track('creator');
-        $this->profile->update(['likes' => 120_000, 'revision' => 10, 'last_success_at' => now()->subDay()]);
+        $this->profile = Profile::factory()->withValidData()->create(['username' => 'creator']);
     }
 
     public static function invalidBodies(): array
@@ -166,8 +165,11 @@ class RefreshProfileTest extends TestCase
 
     public function test_tracking_a_profile_twice_creates_one_row(): void
     {
-        $this->assertSame($this->profile->id, Profile::track('Creator')->id);
-        $this->assertSame(1, Profile::count());
-        $this->assertSame(1, Account::count());
+        $first = Profile::track('someone');
+        $second = Profile::track('Someone');
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, Profile::where('username', 'someone')->count());
+        $this->assertSame(1, Account::where('name', 'default')->count());
     }
 }

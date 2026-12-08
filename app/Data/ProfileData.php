@@ -1,6 +1,8 @@
 <?php
 
-namespace App\OnlyFans;
+namespace App\Data;
+
+use App\Exceptions\ProfileFetchException;
 
 /**
  * A validated profile response. An instance only exists if the data is usable.
@@ -25,12 +27,12 @@ final readonly class ProfileData
     public static function fromResponse(mixed $json, string $username, int $requestedAtMs): self
     {
         if (! is_array($json)) {
-            throw new InvalidProfileResponse('Response body is not a JSON object.');
+            throw ProfileFetchException::invalidResponse('Response body is not a JSON object.');
         }
 
         if (array_key_exists('favoritedCount', $json)) {
             if (! is_int($json['id'] ?? null) || strcasecmp((string) ($json['username'] ?? ''), $username) !== 0) {
-                throw new InvalidProfileResponse('Response does not describe the requested profile.');
+                throw ProfileFetchException::invalidResponse('Response does not describe the requested profile.');
             }
 
             // The live site has no revision, so responses are ordered by when
@@ -66,11 +68,11 @@ final readonly class ProfileData
     private static function count(array $source, string $key): int
     {
         if (! array_key_exists($key, $source)) {
-            throw new InvalidProfileResponse("Response has no {$key} field.");
+            throw ProfileFetchException::invalidResponse("Response has no {$key} field.");
         }
 
         if (! is_int($source[$key]) || $source[$key] < 0) {
-            throw new InvalidProfileResponse("Field {$key} is not a non-negative integer.");
+            throw ProfileFetchException::invalidResponse("Field {$key} is not a non-negative integer.");
         }
 
         return $source[$key];

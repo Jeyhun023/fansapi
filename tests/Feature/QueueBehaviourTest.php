@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;
 use App\Models\RefreshAttempt;
-use App\OnlyFans\AccountThrottle;
+use App\Services\OnlyFans\AccountThrottle;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;

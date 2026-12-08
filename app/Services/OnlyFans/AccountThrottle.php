@@ -1,6 +1,6 @@
 <?php
 
-namespace App\OnlyFans;
+namespace App\Services\OnlyFans;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;

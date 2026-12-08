@@ -1,14 +1,14 @@
 <?php
 
-namespace App\Console\Commands;
+namespace App\Console\Commands\Workload;
 
-use App\Jobs\BrokenRefreshProfile;
 use App\Jobs\RefreshProfile;
 use App\Models\Profile;
+use App\Workload\BrokenRefreshProfile;
 use App\Workload\Workload;
 use Illuminate\Console\Command;
 
-class CompareWorkload extends Command
+class CompareHandlers extends Command
 {
     protected $signature = 'workload:compare';
 
