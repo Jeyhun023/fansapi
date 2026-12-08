@@ -112,6 +112,24 @@ class RefreshProfileTest extends TestCase
         $this->assertSame(12, $this->profile->revision);
     }
 
+    /**
+     * The broken handler saved 0 but left the revision as it was, so the same
+     * revision from the upstream looks unchanged. The repair has to clear it.
+     */
+    public function test_a_wiped_profile_is_repaired_once_its_revision_is_cleared(): void
+    {
+        Http::fake(['*' => Http::response($this->fixture('old-format'))]);
+        $this->profile->update(['likes' => 0]);
+
+        RefreshProfile::dispatchSync($this->profile);
+        $this->assertSame(0, $this->profile->refresh()->likes);
+
+        $this->profile->update(['revision' => null]);
+
+        RefreshProfile::dispatchSync($this->profile);
+        $this->assertSame(120_000, $this->profile->refresh()->likes);
+    }
+
     public function test_a_response_without_details_keeps_the_stored_ones(): void
     {
         $this->profile->update(['name' => 'Creator', 'about' => 'Bio']);

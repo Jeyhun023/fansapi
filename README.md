@@ -1,56 +1,167 @@
 # OnlyFans profile refresh service
 
-Laravel 13, Horizon, Scout, Redis and PostgreSQL.
+Fetches full public OnlyFans profiles with plain HTTP requests from queue workers. Built with Laravel 13, Horizon, Scout, Redis and PostgreSQL.
+
+- **Live result:** `madison420ivy`, 617,029 likes, all 88 fields stored. One request of about 4 KB and 0.36s, with 36.5 MB peak memory in the worker. No browser and no login.
+- **Incident result:** on the same workload the broken handler refreshed 10 of 60 profiles correctly and wiped 50 to zero. The fixed one refreshed all 60.
+
+**Contents:** [Setup](#setup) · [How the live fetch works](#how-the-live-fetch-works) · [The incident](#the-incident) · [The fix](#the-fix) · [Before and after](#before-and-after) · [Remaining limits](#remaining-limits) · [Scaling to 50 million jobs a day](#scaling-to-50-million-jobs-a-day) · [Production plan](#production-plan) · [Time spent](#time-spent)
 
 ## Setup
 
-Docker is the only requirement.
+Docker is the only requirement. Port 8000 must be free.
 
 ```sh
 docker compose up -d --build
 ```
 
-- App: http://localhost:8000
-- Horizon: http://localhost:8000/horizon
+The first build downloads images and packages, so it can take a few minutes.
 
-The first build downloads the base images and packages, so it can take a few minutes.
+| | |
+|---|---|
+| Fetch a profile through Horizon | `docker compose exec app php artisan profile:fetch madison420ivy` |
+| Fetch it directly and print the result | `docker compose exec app php artisan profile:fetch madison420ivy --sync` |
+| Profiles, search and every stored field | http://localhost:8000 |
+| Horizon | http://localhost:8000/horizon |
+| Worker logs (JSON) | `docker compose logs -f horizon` |
+| Run the tests | `docker compose exec app php artisan test` |
+| Reproduce the incident (4 tests fail) | `docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest` |
+| Compare both handlers, about a minute | `docker compose run --rm workload` |
+| Kill a real worker, about 95 seconds | `docker compose run --rm workload php artisan workload:crash` |
 
-## Fetch a profile
+The tests and the workload use their own databases and a fake or mock upstream. They never contact OnlyFans.
 
-```sh
-# Through Redis and Horizon
-docker compose exec app php artisan profile:fetch madison420ivy
+## How the live fetch works
 
-# Directly, printing the result
-docker compose exec app php artisan profile:fetch madison420ivy --sync
+The profile page loads its data from one JSON endpoint, `/api2/v2/users/{username}`. It works without a login, but rejects requests that are not signed with HTTP 400.
+
+The signature is a SHA-1 of a static key, the time, the path and the user id (`0` when logged out), plus a checksum over 32 characters of that hash. `RequestSigner` builds it. The values are in `config/onlyfans.php` and come from the public web client.
+
+This is an undocumented API, and the OnlyFans terms do not allow automated data collection. The service therefore only reads public profile data. Real production use would need permission or an approved data source.
+
+## The incident
+
+The upstream moved `likes` into a `profile` object. The handler read `likes` from the top level, turned a missing value into zero, and marked every response as a successful refresh. The bug was always there, so no deployment was needed to trigger it.
+
+Every case starts with a valid profile: 120,000 likes at revision 10, or 121,000 at revision 11 for the last one.
+
+| Response | Broken handler stores | Counted as success | Correct |
+|---|---|---|---|
+| Old format, 120,000 | 120,000 | Yes | 120,000, success |
+| New format, 121,000 | **0** | Yes | 121,000, success |
+| HTTP 429 | **0** | **Yes** | Keep 120,000, failure |
+| HTTP 500, empty body | **0** | **Yes** | Keep 120,000, failure |
+| Revision 10 arriving after 11 | **120,000** | **Yes** | Keep 121,000, ignored |
+
+Nothing throws an exception, so Horizon shows these jobs as completed. A completed job does not prove that a profile was refreshed.
+
+The broken handler is kept in `app/Jobs/BrokenRefreshProfile.php` to reproduce this. Evidence: [failing tests](docs/evidence/1-broken-handler.txt), [the same tests and the rest of the suite passing](docs/evidence/2-fixed-handler.txt).
+
+## The fix
+
+### Protecting the data
+
+- **Validate first.** `ProfileData` accepts the live, old and new formats, and can only be created from a valid response. Zero likes is valid. Missing, negative, fractional or text values are rejected.
+- **Let the database decide.** Data is saved with one `UPDATE ... WHERE revision < new revision`. Late, duplicate and concurrent responses are safe without row locks. The same revision again changes no profile data, but counts as a success because it confirms the stored data is current.
+- **Keep facts apart.** Last attempt, last success, and last failure with its reason are separate columns. A failure never touches the profile data.
+- **No duplicates.** Usernames are unique in the database.
+- **Schedule.** Above 100,000 likes every 24 hours, all others every 72. Only one job per profile can be pending. That lock only saves work; correctness comes from the database.
+
+### Keeping the queue moving
+
+| Failure | Reaction |
+|---|---|
+| HTTP 429 | Pause the whole account for a random 15 to 30 seconds, doubling with each 429 in a row, at most 15 minutes. `Retry-After` is used if present |
+| Timeout, connection error, 408, 5xx | Retry only this job, with growing randomized delays |
+| Malformed response, other 4xx | Fail at once and try the profile again after an hour |
+
+A job makes at most 5 upstream calls within 2 hours. While an account is paused, its other jobs go back to the queue without calling the upstream. One account can use at most 2 of the 4 workers for upstream calls.
+
+**Timeouts.** HTTP request (10s) < job (30s) < worker (60s) < Redis `retry_after` (90s). Redis hands a job to another worker once `retry_after` has passed, whether or not the first one is still running. Each limit must therefore stop the work before the next one is reached. This is how two workers are kept from processing the same attempt, and a test checks the order. If it happened anyway, the conditional update would keep the data correct.
+
+**Worker crash.** A worker that dies after saving but before confirming the job leaves it in Redis, and it is delivered again after 90 seconds. A test replays this with a real Redis queue, and `workload:crash` does it with a real Horizon worker and SIGKILL. In both cases the second run changed no profile data ([output](docs/evidence/4-worker-crash.txt)). This proves that redelivery is safe. It does not cover losing Redis, PostgreSQL or a whole server.
+
+**Following a failure.** Log lines carry the account, profile, job and attempt. Every upstream call also has a row in `refresh_attempts`, written before the request, so a row without an outcome means the job stopped before it could record one. Request headers and signing values are never logged.
+
+```
+20:43:44.418 Profile refresh failed                  queue_attempt=1 call=1 reason=HTTP 429 retry_in=9
+20:43:53.060 Profile refresh waiting: account paused queue_attempt=2 retry_in=3
+20:43:56.255 Profile refresh finished                queue_attempt=3 call=2 outcome=updated likes=121000
 ```
 
-Or enter a username on http://localhost:8000. Open a profile there to see every stored field.
+## Before and after
 
-The service makes one signed, logged-out request to the JSON endpoint the OnlyFans web page uses. There is no browser and no login. The signing values are in `config/onlyfans.php`. They belong to the current site build, so if OnlyFans changes them, requests fail with HTTP 400 until they are updated.
+40 jobs for a "busy" account, then 20 jobs for a "healthy" account, on 4 workers. For the first 10 seconds the busy account gets HTTP 429 without `Retry-After`, or an empty HTTP 500 for every fifth profile. Those answers take 0.5s and valid ones 0.1s. Retry delays are shortened for the run. The ranges are from three runs ([full output](docs/evidence/3-workload-before-after.txt)).
 
-## Tests
+| | Broken | Fixed |
+|---|---|---|
+| Reported as refreshed | 60 | 60 |
+| **Refreshed with correct data** | **10** | **60** |
+| Likes wiped to 0 | 50 | 0 |
+| Upstream calls per correct refresh | 6.00 | 1.07 to 1.10 |
+| Oldest waiting job, healthy account | 6.5 to 6.6s | 2.5s |
+| Healthy account finished after | 6.7 to 7.0s | 2.8 to 2.9s |
+| Oldest waiting job, busy account | 5.6 to 6.0s | 16.2 to 23.8s |
 
-```sh
-docker compose exec app php artisan test
-```
+The busy account's jobs wait longer after the fix because they wait for the rate limit to clear and then store correct data. The broken handler emptied the queue quickly by saving zeros. Queue age has to be read together with the stored data.
 
-Tests use a separate `fansapi_test` database.
+## Remaining limits
 
-Run the same data tests against the broken handler to reproduce the incident:
+- **The signing values can change at any time.** Every live request then fails with HTTP 400 until `config/onlyfans.php` is updated. Stored data stays intact. Nothing detects or updates the values automatically.
+- **Live responses have no revision.** They are ordered by request start time, which depends on the workers' clocks agreeing.
+- **Likes sent as text are rejected**, even if the text is a number. The old data is kept and the failure is recorded.
+- **Waiting jobs cost work.** Jobs of a paused account keep returning to the queue until the pause ends. That is cheap for hundreds of jobs, but not for hundreds of thousands.
+- **No alerts and no login.** Failures are logged, but nobody is notified. The page has no login and is meant for local use.
 
-```sh
-docker compose exec -e HANDLER=broken app php artisan test --filter=DataProtectionTest
-```
+## Scaling to 50 million jobs a day
 
-## Workload
+That is 579 jobs per second on average. The figures below are calculated from small local measurements. They are planning numbers, not proof of capacity.
 
-```sh
-# Same two-account workload on the broken and the fixed handler, about a minute
-docker compose run --rm workload
+| What I would measure | Why, and what is known so far |
+|---|---|
+| Peak arrivals | The scheduler queues everything that is due at once, so the peak can be far above 579 per second |
+| Job duration and concurrency | At 0.36s per live call (one sample), the average load already needs about 210 requests in flight. At 36.5 MB per worker that is about 7.5 GB of memory |
+| Retry amplification | Upstream calls per correct refresh: 1.07 to 1.10 in the workload. At 2.0 the load doubles |
+| PostgreSQL | 7 queries per refresh, 4 of them writes: about 2,300 writes per second on average |
+| Redis | Horizon keeps about 3 KB per finished job for an hour: about 6 GB. Redis is set to refuse writes when its memory is full, which would stop the queue |
+| Upstream limits | Unknown, and possibly the real ceiling. I would measure 429s per account and per IP address |
+| Largest accounts | An account limited to 2 calls at a time can do about 5 refreshes per second, or 480,000 a day |
 
-# Kill a real worker after it saved and before it confirmed the job, about 95 seconds
-docker compose run --rm workload php artisan workload:crash
-```
+**Likely bottleneck: PostgreSQL writes.** Two of the four writes per refresh go to `refresh_attempts`, which would grow by at least 50 million rows a day.
 
-Both use a mock upstream (`tests/upstream.php`), their own database and their own Redis databases. Nothing is sent to OnlyFans. Recorded results are in `docs/evidence`.
+**Evidence I would collect:** `pg_stat_statements`, commit latency, WAL volume, dead rows and the growth of that table, while raising the load in steps against the mock upstream until the age of the oldest waiting job starts to climb.
+
+**First change:** count calls in Redis and send attempts to the log pipeline instead of PostgreSQL, and write `last_attempt_at` together with the result. That leaves one write per refresh instead of four. At the same time I would cut Horizon's history from an hour to a few minutes, which is only a setting.
+
+**After that:** spread due times to flatten the peak, and give very large accounts their own queues, so that paused jobs stop circulating.
+
+## Production plan
+
+**First 15 minutes**
+
+1. Compare reported refreshes with the data: how many profiles have dropped to zero likes since the problem started, and for which accounts?
+2. Look at one raw upstream response and at the status codes per account. This shows the format change and the 429s.
+3. Stop the damage: `php artisan horizon:pause`. Old data is better than wrong data, and the jobs stay in Redis.
+4. Save the list of affected profiles and tell the people who use the data.
+
+**Roll out**
+
+1. Add the real response as a fixture and make the failing test pass.
+2. Clear the queue instead of draining it through the broken handler. The scheduler queues whatever is due again.
+3. Start with one worker and one small account. Check the stored data, not the job status. Then add accounts and workers in steps.
+4. Repair the affected profiles by clearing both `revision` and `next_refresh_at`. They are then due at once, and the next valid response is accepted. Clearing `next_refresh_at` alone is not enough: if the upstream still sends the stored revision, the response counts as unchanged and the zero stays. A test covers this.
+
+**Roll back** if correct refreshes do not rise, if any profile drops to zero without the upstream saying so, if calls per correct refresh stay above 2, or if the healthy accounts' oldest waiting job keeps getting older. Rolling back means pausing the workers, never returning to the broken handler.
+
+**Recovery is verified when**
+
+- a sample of profiles matches the upstream
+- no profile is left with a zero that the upstream did not send
+- the oldest waiting job is getting younger for every account that is not paused
+- `last_success_at` is within 24 or 72 hours for every profile, apart from known failures
+
+## Time spent
+
+2 hours 30 minutes, including setup. About 30 minutes of that was lost to slow Docker builds.
+
+How AI was used is described in [AI.md](AI.md).
